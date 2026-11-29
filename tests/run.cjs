@@ -396,6 +396,24 @@ function expect(cond, message) { if (!cond) throw new Error(message); }
     return 'библиотека на месте';
   });
 
+  await check('версия: version.json совпадает с APP_VERSION и видна в настройках', async () => {
+    const { ctx, page } = await open(browser);
+    const serverVersion = await page.evaluate(async () => (await fetch('version.json', { cache: 'no-store' })).json());
+    const appVersion = await page.evaluate(() => String(APP_VERSION));
+    expect(String(serverVersion.version) === appVersion, 'version.json=' + serverVersion.version + ' vs APP_VERSION=' + appVersion);
+    await seed(page);
+    await page.evaluate(() => switchTab('settings'));
+    await sleep(500);
+    const out = await page.evaluate(v => ({
+      shown: document.getElementById('main-content').innerText.includes('v' + v),
+      status: document.getElementById('mk-version-status').innerText
+    }), appVersion);
+    expect(out.shown, 'версия не видна в настройках');
+    expect(out.status.includes('последняя версия'), 'статус: ' + out.status);
+    await ctx.close();
+    return 'v' + appVersion + ' на месте, статус: последняя версия';
+  });
+
   await check('доступность: все onclick-элементы — кнопки или role="button" с клавиатурой', async () => {
     const { ctx, page } = await open(browser);
     await seed(page);

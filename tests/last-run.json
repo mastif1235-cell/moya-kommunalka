@@ -1,6 +1,6 @@
 {
-  "total": 16,
-  "passed": 16,
+  "total": 17,
+  "passed": 17,
   "failed": 0,
   "pageErrorsTotal": 0,
   "results": [
@@ -92,6 +92,12 @@
       "name": "экспорт HTML: jsPDF сохраняется в выгруженном файле",
       "ok": true,
       "details": "библиотека на месте",
+      "errors": []
+    },
+    {
+      "name": "версия: version.json совпадает с APP_VERSION и видна в настройках",
+      "ok": true,
+      "details": "v1.4.0 на месте, статус: последняя версия",
       "errors": []
     },
     {

@@ -791,6 +791,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     const DB_NAME = 'MoyaKommunalkaDB_v3';
     const DB_VERSION = 1;
     const LS_FALLBACK_STATE_KEY = 'MK_FALLBACK_STATE_V3';
+    const APP_VERSION = '1.4.0'; // при выпуске новой версии обновлять вместе с version.json и кэшем sw.js
     const LS_FALLBACK_HISTORY_KEY = 'MK_FALLBACK_HISTORY_V3';
     let db = null;
     let dbInitPromise = null;
@@ -5239,9 +5240,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <button onclick="renderOnboarding()" class="w-full py-3 rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold">
             🔄 Изменить начальные показания счётчиков
           </button>
+
+          <!-- Версия приложения и проверка обновлений -->
+          <div class="p-4 rounded-3xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-bold text-sm">📦 Версия приложения</h3>
+              <span class="text-xs font-extrabold text-slate-500 dark:text-slate-400">v${APP_VERSION}</span>
+            </div>
+            <div id="mk-version-status" class="text-[11px] text-slate-500">Проверяем обновление…</div>
+            <button onclick="checkAppUpdate(true)" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold">
+              🔄 Проверить обновления
+            </button>
+          </div>
         </div>
       `;
       updateStorageInfoCard();
+      checkAppUpdate(false);
     }
 
     async function requestSystemNotificationTest() {
@@ -5693,6 +5707,32 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     // ============================================================================
     // ЭКСПОРТ И ВОССТАНОВЛЕНИЕ РЕЗЕРВНОЙ КОПИИ (ВКЛЮЧАЯ ВСЕ ФОТО И ВСЕ КВАРТИРЫ)
     // ============================================================================
+
+    let lastVersionAutoCheck = 0;
+    async function checkAppUpdate(manual = false) {
+      const el = document.getElementById('mk-version-status');
+      if (!el) return;
+      const now = Date.now();
+      if (!manual && now - lastVersionAutoCheck < 60000) return;
+      lastVersionAutoCheck = now;
+      el.textContent = 'Проверяем обновление…';
+      try {
+        const res = await fetch('version.json?ts=' + now, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        if (String(data.version) !== String(APP_VERSION)) {
+          el.innerHTML = '<span class="text-amber-600 dark:text-amber-400 font-semibold">Доступна новая версия: ' + escapeHtml(String(data.version)) + '. Закройте и снова откройте приложение (иногда два раза).</span>';
+          if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.getRegistration().then(reg => { if (reg) reg.update(); }).catch(() => {});
+          }
+        } else {
+          el.textContent = 'У вас последняя версия ✓ (проверено в ' + time + ')';
+        }
+      } catch (e) {
+        el.textContent = 'Не удалось проверить обновление — нет связи с сервером.';
+      }
+    }
 
     async function updateStorageInfoCard() {
       const el = document.getElementById('mk-storage-info');
