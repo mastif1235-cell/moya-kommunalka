@@ -159,6 +159,10 @@
       background-color: #0f172a;
       color: #f8fafc;
     }
+    .input-error {
+      border-color: #dc2626 !important;
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18) !important;
+    }
   </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
@@ -274,7 +278,7 @@
   <input type="file" id="gallery-input" accept="image/*" class="hidden" />
   <input type="file" id="restore-input" accept=".json,application/json" class="hidden" onchange="handleRestoreFile(event)" />
 
-  <script data-runtime-added="true">
+  <script data-permanent-dependency="jsPDF">
 /** @license
  *
  * jsPDF - PDF Document creation from JavaScript
@@ -758,7 +762,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           fetch('./sw.js', { method: 'HEAD' })
             .then(res => {
-              if (res.ok) navigator.serviceWorker.register('./sw.js').catch(() => {});
+              if (res.ok) {
+                navigator.serviceWorker.register('./sw.js').then(registration => {
+                  registration.addEventListener('updatefound', () => {
+                    const worker = registration.installing;
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                      if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                        showToast('Загружена новая версия приложения. Перезапустите его один раз.');
+                      }
+                    });
+                  });
+                }).catch(() => {});
+              }
             })
             .catch(() => {});
         }
@@ -989,9 +1005,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       return Number.isFinite(num) ? num : 0;
     }
 
-    function formatMoney(val) {
+    function parseNumStrict(val) {
+      const normalized = String(val ?? '').replace(/\s+/g, '').replace(',', '.').trim();
+      if (normalized === '') return null;
+      const num = Number(normalized);
+      return Number.isFinite(num) ? num : null;
+    }
+
+    function markInputInvalid(element, invalid = true) {
+      if (!element) return;
+      element.classList.toggle('input-error', invalid);
+      element.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+      if (invalid) element.focus();
+    }
+
+    function formatMoney(val, currency = appState.settings.currency) {
       const num = parseNum(val);
-      return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + appState.settings.currency;
+      return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency;
     }
 
     function formatNum(val, digits = 2) {
@@ -1075,17 +1105,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             const raw = localStorage.getItem('MK_PHOTO_' + key);
             return raw ? JSON.parse(raw) : null;
           }
-        } catch (e) { return null; }
+        } catch (e) {
+          throw new Error('Не удалось прочитать данные: ' + e.message);
+        }
         return null;
       }
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         try {
           const tx = database.transaction(storeName, 'readonly');
           const req = tx.objectStore(storeName).get(key);
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(null);
+          let result;
+          req.onsuccess = () => { result = req.result; };
+          tx.oncomplete = () => resolve(result);
+          req.onerror = () => reject(req.error || new Error('Ошибка чтения IndexedDB'));
+          tx.onerror = () => reject(tx.error || new Error('Транзакция чтения IndexedDB завершилась ошибкой'));
+          tx.onabort = () => reject(tx.error || new Error('Чтение IndexedDB прервано'));
         } catch (e) {
-          resolve(null);
+          reject(e);
         }
       });
     }
@@ -1104,17 +1140,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           } else if (storeName === 'photos') {
             localStorage.setItem('MK_PHOTO_' + value.id, JSON.stringify(value));
           }
-        } catch (e) {}
+        } catch (e) {
+          throw new Error('Не удалось записать данные: ' + e.message);
+        }
         return;
       }
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         try {
           const tx = database.transaction(storeName, 'readwrite');
           const req = tx.objectStore(storeName).put(value);
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve();
+          req.onerror = () => reject(req.error || new Error('Ошибка записи IndexedDB'));
+          tx.oncomplete = () => resolve(req.result);
+          tx.onerror = () => reject(tx.error || new Error('Транзакция записи IndexedDB завершилась ошибкой'));
+          tx.onabort = () => reject(tx.error || new Error('Запись IndexedDB прервана'));
         } catch (e) {
-          resolve();
+          reject(e);
         }
       });
     }
@@ -1131,17 +1171,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           } else if (storeName === 'photos') {
             localStorage.removeItem('MK_PHOTO_' + key);
           }
-        } catch (e) {}
+        } catch (e) {
+          throw new Error('Не удалось удалить данные: ' + e.message);
+        }
         return;
       }
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         try {
           const tx = database.transaction(storeName, 'readwrite');
           const req = tx.objectStore(storeName).delete(key);
-          req.onsuccess = () => resolve();
-          req.onerror = () => resolve();
+          req.onerror = () => reject(req.error || new Error('Ошибка удаления IndexedDB'));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('Транзакция удаления IndexedDB завершилась ошибкой'));
+          tx.onabort = () => reject(tx.error || new Error('Удаление IndexedDB прервано'));
         } catch (e) {
-          resolve();
+          reject(e);
         }
       });
     }
@@ -1163,17 +1207,72 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             }
             return res;
           }
-        } catch (e) { return []; }
+        } catch (e) {
+          throw new Error('Не удалось прочитать список данных: ' + e.message);
+        }
         return [];
       }
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         try {
           const tx = database.transaction(storeName, 'readonly');
           const req = tx.objectStore(storeName).getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => resolve([]);
+          let result = [];
+          req.onsuccess = () => { result = req.result || []; };
+          tx.oncomplete = () => resolve(result);
+          req.onerror = () => reject(req.error || new Error('Ошибка чтения IndexedDB'));
+          tx.onerror = () => reject(tx.error || new Error('Транзакция чтения IndexedDB завершилась ошибкой'));
+          tx.onabort = () => reject(tx.error || new Error('Чтение IndexedDB прервано'));
         } catch (e) {
-          resolve([]);
+          reject(e);
+        }
+      });
+    }
+
+    async function dbReplaceAll({ state, history, photos }) {
+      const database = await ensureDB();
+      if (!database || useLocalStorageFallback) {
+        const snapshot = new Map();
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key === LS_FALLBACK_STATE_KEY || key === LS_FALLBACK_HISTORY_KEY || key?.startsWith('MK_PHOTO_')) {
+            snapshot.set(key, localStorage.getItem(key));
+          }
+        }
+        try {
+          snapshot.forEach((_, key) => localStorage.removeItem(key));
+          localStorage.setItem(LS_FALLBACK_STATE_KEY, JSON.stringify(state));
+          localStorage.setItem(LS_FALLBACK_HISTORY_KEY, JSON.stringify(history));
+          photos.forEach(photo => localStorage.setItem('MK_PHOTO_' + photo.id, JSON.stringify(photo)));
+        } catch (error) {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key === LS_FALLBACK_STATE_KEY || key === LS_FALLBACK_HISTORY_KEY || key?.startsWith('MK_PHOTO_')) {
+              localStorage.removeItem(key);
+            }
+          }
+          snapshot.forEach((value, key) => localStorage.setItem(key, value));
+          throw new Error('Не удалось заменить резервную копию: ' + error.message);
+        }
+        return;
+      }
+
+      await new Promise((resolve, reject) => {
+        try {
+          const tx = database.transaction(['state', 'history', 'photos'], 'readwrite');
+          const stateStore = tx.objectStore('state');
+          const historyStore = tx.objectStore('history');
+          const photoStore = tx.objectStore('photos');
+          stateStore.clear();
+          historyStore.clear();
+          photoStore.clear();
+          stateStore.put(state);
+          history.forEach(item => historyStore.put(item));
+          photos.forEach(photo => photoStore.put(photo));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('Ошибка замены базы IndexedDB'));
+          tx.onabort = () => reject(tx.error || new Error('Замена базы IndexedDB прервана'));
+        } catch (error) {
+          reject(error);
         }
       });
     }
@@ -1193,7 +1292,90 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       pruneActivityLog();
       rootState.id = 'app_root';
       rootState.properties[rootState.activePropertyId] = appState;
-      await dbPut('state', rootState);
+      try {
+        await dbPut('state', rootState);
+      } catch (error) {
+        showToast('Ошибка сохранения данных. Проверьте свободное место и сделайте резервную копию.');
+        throw error;
+      }
+      updateCalendarBadge();
+    }
+
+    async function saveStateWithHistory(historyRecord) {
+      pruneActivityLog();
+      rootState.id = 'app_root';
+      rootState.properties[rootState.activePropertyId] = appState;
+      const database = await ensureDB();
+
+      if (!database || useLocalStorageFallback) {
+        const previousState = localStorage.getItem(LS_FALLBACK_STATE_KEY);
+        const previousHistory = localStorage.getItem(LS_FALLBACK_HISTORY_KEY);
+        try {
+          const list = JSON.parse(previousHistory || '[]');
+          const index = list.findIndex(item => item.id === historyRecord.id);
+          if (index >= 0) list[index] = historyRecord; else list.push(historyRecord);
+          localStorage.setItem(LS_FALLBACK_STATE_KEY, JSON.stringify(rootState));
+          localStorage.setItem(LS_FALLBACK_HISTORY_KEY, JSON.stringify(list));
+        } catch (error) {
+          if (previousState === null) localStorage.removeItem(LS_FALLBACK_STATE_KEY);
+          else localStorage.setItem(LS_FALLBACK_STATE_KEY, previousState);
+          if (previousHistory === null) localStorage.removeItem(LS_FALLBACK_HISTORY_KEY);
+          else localStorage.setItem(LS_FALLBACK_HISTORY_KEY, previousHistory);
+          throw new Error('Не удалось атомарно сохранить месяц: ' + error.message);
+        }
+        updateCalendarBadge();
+        return;
+      }
+
+      await new Promise((resolve, reject) => {
+        try {
+          const tx = database.transaction(['state', 'history'], 'readwrite');
+          tx.objectStore('state').put(rootState);
+          tx.objectStore('history').put(historyRecord);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('Ошибка записи месяца в IndexedDB'));
+          tx.onabort = () => reject(tx.error || new Error('Запись месяца в IndexedDB прервана'));
+        } catch (error) {
+          reject(error);
+        }
+      });
+      updateCalendarBadge();
+    }
+
+    async function saveStateAndDeleteHistory(historyId) {
+      pruneActivityLog();
+      rootState.id = 'app_root';
+      rootState.properties[rootState.activePropertyId] = appState;
+      const database = await ensureDB();
+      if (!database || useLocalStorageFallback) {
+        const previousState = localStorage.getItem(LS_FALLBACK_STATE_KEY);
+        const previousHistory = localStorage.getItem(LS_FALLBACK_HISTORY_KEY);
+        try {
+          const list = JSON.parse(previousHistory || '[]').filter(item => item.id !== historyId);
+          localStorage.setItem(LS_FALLBACK_STATE_KEY, JSON.stringify(rootState));
+          localStorage.setItem(LS_FALLBACK_HISTORY_KEY, JSON.stringify(list));
+        } catch (error) {
+          if (previousState === null) localStorage.removeItem(LS_FALLBACK_STATE_KEY);
+          else localStorage.setItem(LS_FALLBACK_STATE_KEY, previousState);
+          if (previousHistory === null) localStorage.removeItem(LS_FALLBACK_HISTORY_KEY);
+          else localStorage.setItem(LS_FALLBACK_HISTORY_KEY, previousHistory);
+          throw error;
+        }
+        updateCalendarBadge();
+        return;
+      }
+      await new Promise((resolve, reject) => {
+        try {
+          const tx = database.transaction(['state', 'history'], 'readwrite');
+          tx.objectStore('state').put(rootState);
+          tx.objectStore('history').delete(historyId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('Ошибка возврата месяца из архива'));
+          tx.onabort = () => reject(tx.error || new Error('Возврат месяца из архива прерван'));
+        } catch (error) {
+          reject(error);
+        }
+      });
       updateCalendarBadge();
     }
 
@@ -1326,36 +1508,44 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
     // Удаление «осиротевших» и слишком старых фото из IndexedDB при закрытии месяца
     async function cleanupOrphanedPhotos() {
-      try {
-        const keepIds = new Set();
-        // 1. Все фото, привязанные к текущему периоду во всех квартирах
-        Object.values(rootState.properties).forEach(prop => {
-          const p = prop.currentPeriod;
-          Object.values(p.meters || {}).forEach(m => { if (m.photoId) keepIds.add(m.photoId); });
-          (p.extraItems || []).forEach(x => { if (x.photoId) keepIds.add(x.photoId); });
-          (p.tenantExpenses || []).forEach(x => { if (x.photoId) keepIds.add(x.photoId); });
-        });
+      const keepIds = new Set();
+      const addPeriodPhotos = period => {
+        Object.values(period?.meters || {}).forEach(meter => { if (meter?.photoId) keepIds.add(meter.photoId); });
+        (period?.extraItems || []).forEach(item => { if (item.photoId) keepIds.add(item.photoId); });
+        (period?.tenantExpenses || []).forEach(item => { if (item.photoId) keepIds.add(item.photoId); });
+      };
 
-        // 2. Фото из истории за последние N месяцев (по умолчанию 6 мес.)
-        const retentionMonths = Number(appState.settings.photoRetentionMonths || 6);
-        const allHistory = await dbGetAll('history');
-        allHistory.sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
-        const recentHistory = allHistory.slice(0, retentionMonths * Object.keys(rootState.properties).length);
-        recentHistory.forEach(h => {
-          Object.values(h.meters || {}).forEach(m => { if (m.photoId) keepIds.add(m.photoId); });
-          (h.extraItems || []).forEach(x => { if (x.photoId) keepIds.add(x.photoId); });
-          (h.tenantExpenses || []).forEach(x => { if (x.photoId) keepIds.add(x.photoId); });
-        });
+      Object.values(rootState.properties).forEach(property => addPeriodPhotos(property.currentPeriod));
 
-        // 3. Чистим неактуальные фото из хранилища
-        const allPhotos = await dbGetAll('photos');
-        for (const ph of allPhotos) {
-          if (!keepIds.has(ph.id)) {
-            await dbDelete('photos', ph.id);
-            photoCache.remove(ph.id);
-          }
+      const allHistory = await dbGetAll('history');
+      const historyByProperty = new Map();
+      allHistory.forEach(history => {
+        const propertyId = history.propertyId || rootState.activePropertyId;
+        if (!historyByProperty.has(propertyId)) historyByProperty.set(propertyId, []);
+        historyByProperty.get(propertyId).push(history);
+      });
+
+      Object.entries(rootState.properties).forEach(([propertyId, property]) => {
+        const retentionMonths = Math.max(1, parseInt(property.settings.photoRetentionMonths, 10) || 6);
+        const cutoff = new Date();
+        cutoff.setDate(1);
+        cutoff.setMonth(cutoff.getMonth() - retentionMonths);
+        const cutoffKey = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}`;
+        (historyByProperty.get(propertyId) || [])
+          .filter(history => (history.monthKey || '') >= cutoffKey)
+          .forEach(history => addPeriodPhotos(history));
+      });
+
+      const allPhotos = await dbGetAll('photos');
+      let deletedCount = 0;
+      for (const photo of allPhotos) {
+        if (!keepIds.has(photo.id)) {
+          await dbDelete('photos', photo.id);
+          photoCache.remove(photo.id);
+          deletedCount++;
         }
-      } catch (e) {}
+      }
+      return deletedCount;
     }
 
     function capturePhoto(useCamera = true, stampText = '') {
@@ -1680,18 +1870,37 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const m = appState.currentPeriod.meters;
       s.apartmentName = document.getElementById('ob-apt-name').value.trim() || 'Арендованная квартира';
       s.landladyName = document.getElementById('ob-landlady').value.trim() || 'Хозяйка';
-      s.rentAmount = Math.max(0, parseNum(document.getElementById('ob-rent').value));
+      const rentInput = document.getElementById('ob-rent');
+      const rentAmount = parseNumStrict(rentInput.value);
+      if (rentAmount === null || rentAmount < 0) {
+        markInputInvalid(rentInput);
+        showToast('Стоимость аренды должна быть числом');
+        return;
+      }
+      s.rentAmount = rentAmount;
       s.reminderDay = Math.min(31, Math.max(1, parseInt(document.getElementById('ob-reminder-day').value, 10) || 20));
       s.rentEnabled = s.enabledServices.rent;
       const initialReadingDate = document.getElementById('ob-reading-date').value || getTodayISO();
       s.initialReadingsDate = initialReadingDate;
 
-      m.elecDay.prev = Math.max(0, parseNum(document.getElementById('ob-prev-elecDay').value));
-      m.elecNight.prev = Math.max(0, parseNum(document.getElementById('ob-prev-elecNight').value));
-      m.elecSingle.prev = Math.max(0, parseNum(document.getElementById('ob-prev-elecSingle').value));
-      m.gas.prev = Math.max(0, parseNum(document.getElementById('ob-prev-gas').value));
-      m.coldWater.prev = Math.max(0, parseNum(document.getElementById('ob-prev-coldWater').value));
-      m.hotWater.prev = Math.max(0, parseNum(document.getElementById('ob-prev-hotWater').value));
+      const onboardingMeters = [
+        ['elecDay', 'ob-prev-elecDay'],
+        ['elecNight', 'ob-prev-elecNight'],
+        ['elecSingle', 'ob-prev-elecSingle'],
+        ['gas', 'ob-prev-gas'],
+        ['coldWater', 'ob-prev-coldWater'],
+        ['hotWater', 'ob-prev-hotWater']
+      ];
+      for (const [meterKey, inputId] of onboardingMeters) {
+        const input = document.getElementById(inputId);
+        const value = input.value.trim() === '' ? 0 : parseNumStrict(input.value);
+        if (value === null || value < 0) {
+          markInputInvalid(input);
+          showToast('Начальные показания должны быть неотрицательными числами');
+          return;
+        }
+        m[meterKey].prev = value;
+      }
       ['elecDay', 'elecNight', 'elecSingle', 'gas', 'coldWater', 'hotWater', 'sewage'].forEach(key => {
         if (m[key]) m[key].date = initialReadingDate;
       });
@@ -1724,16 +1933,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <div class="space-y-2">
             ${props.map(pr => {
               const isActive = pr.id === rootState.activePropertyId;
+              const safePropertyId = escapeHtml(pr.id);
               return `
                 <div class="p-3.5 rounded-2xl border ${isActive ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70'} flex items-center justify-between gap-2">
-                  <button onclick="switchProperty('${pr.id}')" class="flex-1 text-left min-w-0">
-                    <div class="font-bold text-sm truncate">${pr.settings.apartmentName}</div>
-                    <div class="text-[11px] text-slate-500">Хозяйка: ${pr.settings.landladyName} • Период: ${pr.currentPeriod.label}</div>
+                  <button data-property-id="${safePropertyId}" onclick="switchProperty(this.dataset.propertyId)" class="flex-1 text-left min-w-0">
+                    <div class="font-bold text-sm truncate">${escapeHtml(pr.settings.apartmentName)}</div>
+                    <div class="text-[11px] text-slate-500">Хозяйка: ${escapeHtml(pr.settings.landladyName)} • Период: ${escapeHtml(pr.currentPeriod.label)}</div>
                   </button>
                   <div class="flex items-center gap-1.5 shrink-0">
                     ${isActive ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">Активна</span>` : ''}
                     ${props.length > 1 ? `
-                      <button onclick="confirmDeleteProperty('${pr.id}')" aria-label="Удалить квартиру" class="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 text-xs">✕</button>
+                      <button data-property-id="${safePropertyId}" onclick="confirmDeleteProperty(this.dataset.propertyId)" aria-label="Удалить квартиру" class="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 text-xs">✕</button>
                     ` : ''}
                   </div>
                 </div>
@@ -2301,7 +2511,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
             ${m.sewage.mode === 'manual' ? `
               <div class="flex items-center gap-2">
-                <input type="text" inputmode="decimal" value="${m.sewage.manualVolume ?? ''}" placeholder="Введите объём м³" onchange="updateSewageManual(this.value)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+                <input type="text" inputmode="decimal" value="${m.sewage.manualVolume ?? ''}" placeholder="Введите объём м³" onchange="updateSewageManual(this.value, this)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
               </div>
             ` : ''}
           </div>
@@ -2877,8 +3087,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
     function recalcModalPreview(meterKey) {
       const meta = getMeterMeta(meterKey);
-      const prev = Math.max(0, parseNum(document.getElementById('mi-prev').value));
-      const currRaw = document.getElementById('mi-curr').value;
+      const prevInput = document.getElementById('mi-prev');
+      const currInput = document.getElementById('mi-curr');
+      if (parseNumStrict(prevInput.value) !== null) markInputInvalid(prevInput, false);
+      if (parseNumStrict(currInput.value) !== null) markInputInvalid(currInput, false);
+      const prev = Math.max(0, parseNum(prevInput.value));
+      const currRaw = currInput.value;
       const override = document.getElementById('mi-override').checked;
       const oldFinalEl = document.getElementById('mi-old-final');
       const oldFinal = oldFinalEl ? oldFinalEl.value : prev;
@@ -2909,21 +3123,48 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
     async function saveMeterInput(meterKey, skipSanityCheck = false, advance = false) {
       const meta = getMeterMeta(meterKey);
-      const prevRaw = document.getElementById('mi-prev').value;
-      const currRaw = document.getElementById('mi-curr').value;
+      const prevInput = document.getElementById('mi-prev');
+      const currInput = document.getElementById('mi-curr');
+      const prevRaw = prevInput.value;
+      const currRaw = currInput.value;
       const override = document.getElementById('mi-override').checked;
       const oldFinalEl = document.getElementById('mi-old-final');
       const oldFinal = oldFinalEl ? parseNum(oldFinalEl.value) : null;
       const unlockTariff = document.getElementById('mi-unlock-tariff')?.checked || false;
-      const tariff = parseNum(document.getElementById('mi-tariff')?.value);
+      const tariffInput = document.getElementById('mi-tariff');
+      const tariff = parseNum(tariffInput?.value);
       const date = document.getElementById('mi-date').value || getTodayISO();
 
       if (currRaw === '') {
         showToast('Введите новые показания счётчика');
+        markInputInvalid(currInput);
         return;
       }
-      const prev = parseNum(prevRaw);
-      const curr = parseNum(currRaw);
+      const prev = parseNumStrict(prevRaw);
+      const curr = parseNumStrict(currRaw);
+      if (prev === null) {
+        showToast('Предыдущее показание должно быть числом');
+        markInputInvalid(prevInput);
+        return;
+      }
+      if (curr === null) {
+        showToast('Новые показания должны быть числом, например 1234,56');
+        markInputInvalid(currInput);
+        return;
+      }
+      markInputInvalid(prevInput, false);
+      markInputInvalid(currInput, false);
+
+      if (override && oldFinalEl && parseNumStrict(oldFinalEl.value) === null) {
+        showToast('Финальное показание старого счётчика должно быть числом');
+        markInputInvalid(oldFinalEl);
+        return;
+      }
+      if (unlockTariff && tariffInput && parseNumStrict(tariffInput.value) === null) {
+        showToast('Тариф должен быть числом');
+        markInputInvalid(tariffInput);
+        return;
+      }
 
       if (prev < 0 || curr < 0) {
         showToast('Показания не могут быть отрицательными');
@@ -3048,8 +3289,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       renderApp();
     }
 
-    async function updateSewageManual(val) {
-      appState.currentPeriod.meters.sewage.manualVolume = val === '' ? null : Math.max(0, parseNum(val));
+    async function updateSewageManual(val, input = null) {
+      const parsed = val === '' ? null : parseNumStrict(val);
+      if (val !== '' && (parsed === null || parsed < 0)) {
+        markInputInvalid(input || document.querySelector('[onchange*="updateSewageManual"]'));
+        showToast('Объём водоотведения должен быть числом');
+        return;
+      }
+      appState.currentPeriod.meters.sewage.manualVolume = parsed;
       logActivity('meter', `Водоотведение вручную: ${val} м³`);
       await saveState();
       renderApp();
@@ -3120,11 +3367,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
     async function saveExtraItem() {
       const title = document.getElementById('ex-title').value.trim();
-      const amount = parseNum(document.getElementById('ex-amount').value);
+      const amountInput = document.getElementById('ex-amount');
+      const amount = parseNumStrict(amountInput.value);
       const date = document.getElementById('ex-date').value || getTodayISO();
       const note = document.getElementById('ex-note').value.trim();
-      if (!title || !amount || amount < 0) {
+      if (!title || amount === null || amount <= 0) {
         showToast('Укажите корректное название и сумму');
+        if (amount === null) markInputInvalid(amountInput);
         return;
       }
       let photoId = null;
@@ -3232,11 +3481,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const item = appState.currentPeriod.extraItems[idx];
       if (!item) return;
       const title = document.getElementById('ex-title').value.trim();
-      const amount = parseNum(document.getElementById('ex-amount').value);
+      const amountInput = document.getElementById('ex-amount');
+      const amount = parseNumStrict(amountInput.value);
       const date = document.getElementById('ex-date').value || getTodayISO();
       const note = document.getElementById('ex-note').value.trim();
-      if (!title || amount < 0) {
+      if (!title || amount === null || amount < 0) {
         showToast('Укажите название и корректную сумму');
+        if (amount === null) markInputInvalid(amountInput);
         return;
       }
 
@@ -3299,11 +3550,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
     async function saveTenantExpense() {
       const title = document.getElementById('te-title').value.trim();
-      const amount = parseNum(document.getElementById('te-amount').value);
+      const amountInput = document.getElementById('te-amount');
+      const amount = parseNumStrict(amountInput.value);
       const date = document.getElementById('te-date').value || getTodayISO();
       const note = document.getElementById('te-note').value.trim();
-      if (!title || !amount || amount < 0) {
+      if (!title || amount === null || amount <= 0) {
         showToast('Укажите наименование и корректную сумму чека');
+        if (amount === null) markInputInvalid(amountInput);
         return;
       }
       let photoId = null;
@@ -3397,11 +3650,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const item = appState.currentPeriod.tenantExpenses[idx];
       if (!item) return;
       const title = document.getElementById('te-title').value.trim();
-      const amount = parseNum(document.getElementById('te-amount').value);
+      const amountInput = document.getElementById('te-amount');
+      const amount = parseNumStrict(amountInput.value);
       const date = document.getElementById('te-date').value || getTodayISO();
       const note = document.getElementById('te-note').value.trim();
-      if (!title || amount < 0) {
+      if (!title || amount === null || amount < 0) {
         showToast('Укажите название и корректную сумму');
+        if (amount === null) markInputInvalid(amountInput);
         return;
       }
 
@@ -4093,19 +4348,31 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
       // Если jsPDF недоступен офлайн — отдаём готовую графическую квитанцию-таблицу PNG
       if (!window.jspdf) {
-        const pngUrl = pageCanvas.toDataURL('image/png');
-        const pngFile = dataURLtoFile(pngUrl, `Otchet_${p.monthKey}.png`);
-        if (navigator.share && navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+        const fallbackFiles = pdfPages.map((canvas, index) => dataURLtoFile(
+          canvas.toDataURL('image/png'),
+          `Otchet_${p.monthKey}_${index + 1}.png`
+        ));
+        if (includePhotos) {
+          for (let index = 0; index < photoEntries.length; index++) {
+            const url = await getPhotoUrl(photoEntries[index].id);
+            if (url) fallbackFiles.push(dataURLtoFile(url, `Otchet_${p.monthKey}_foto_${index + 1}.jpg`));
+          }
+        }
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: fallbackFiles })) {
           try {
-            await navigator.share({ title: `Отчёт за ${p.label}`, files: [pngFile] });
+            await navigator.share({ title: `Отчёт за ${p.label}`, files: fallbackFiles });
             return;
           } catch (e) {}
         }
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `Otchet_${p.monthKey}.png`;
-        a.click();
-        showToast('Офлайн-режим: отчёт сохранён как изображение!');
+        fallbackFiles.forEach(file => {
+          const url = URL.createObjectURL(file);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = file.name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        });
+        showToast(`Офлайн-режим: сохранено изображений — ${fallbackFiles.length}`);
         return;
       }
 
@@ -4195,6 +4462,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const p = appState.currentPeriod;
       const s = appState.settings;
       const calc = calculateCurrentSummary();
+      const paidStatus = JSON.parse(JSON.stringify(p.paidStatus || {}));
+      const recurringStatuses = (calc.recurringServices || []).map(service => paidStatus['rec_' + service.id] === true);
+      const applicableStatuses = [];
+      if (s.enabledServices.rent) applicableStatuses.push(paidStatus.rent === true);
+      if (s.enabledServices.electricity) applicableStatuses.push(paidStatus.electricity === true);
+      if (s.enabledServices.gas) applicableStatuses.push(paidStatus.gas === true);
+      if (s.enabledServices.coldWater) applicableStatuses.push(paidStatus.coldWater === true);
+      if (s.enabledServices.hotWater) applicableStatuses.push(paidStatus.hotWater === true);
+      if (s.enabledServices.sewage) applicableStatuses.push(paidStatus.sewage === true);
+      applicableStatuses.push(...recurringStatuses);
+      if ((p.extraItems || []).length > 0) applicableStatuses.push(...p.extraItems.map(item => item.paid === true));
 
       const historyRecord = {
         id: 'hist_' + rootState.activePropertyId + '_' + p.monthKey + '_' + Date.now(),
@@ -4202,32 +4480,55 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         monthKey: p.monthKey,
         label: p.label,
         closedAt: getTodayISO(),
-        paid: true,
+        paid: applicableStatuses.length > 0 && applicableStatuses.every(Boolean),
+        paidStatus,
+        currency: s.currency,
+        rentAmount: parseNum(s.rentAmount),
+        deductTenantExpenses: !!s.deductTenantExpenses,
+        billingStartDay: s.billingStartDay,
         electricityMode: s.electricityMode,
         enabledServices: JSON.parse(JSON.stringify(s.enabledServices)),
         recurringServices: JSON.parse(JSON.stringify(calc.recurringServices || [])),
+        customRecurringServices: JSON.parse(JSON.stringify(s.customRecurringServices || [])),
         tariffs: JSON.parse(JSON.stringify(s.tariffs)),
         meters: JSON.parse(JSON.stringify(p.meters)),
         extraItems: JSON.parse(JSON.stringify(p.extraItems)),
         tenantExpenses: JSON.parse(JSON.stringify(p.tenantExpenses)),
-        summary: calc
+        summary: JSON.parse(JSON.stringify(calc))
       };
-
-      await dbPut('history', historyRecord);
 
       const nextMonthKey = getNextMonthKey(p.monthKey);
       const newMeters = JSON.parse(JSON.stringify(p.meters));
-      ['elecDay', 'elecNight', 'elecSingle', 'gas', 'coldWater', 'hotWater', 'sewage'].forEach(k => {
-        if (newMeters[k].curr !== null && newMeters[k].curr !== undefined) {
-          newMeters[k].prev = newMeters[k].curr;
+      Object.entries(newMeters).forEach(([key, meter]) => {
+        if (!meter || typeof meter !== 'object') return;
+        if (key === 'sewage') {
+          if (meter.mode !== 'auto' && meter.mode !== 'manual' && meter.curr !== null && meter.curr !== undefined && meter.curr !== '') {
+            meter.prev = meter.curr;
+          }
+          meter.manualVolume = null;
+        } else if (meter.curr !== null && meter.curr !== undefined && meter.curr !== '') {
+          meter.prev = meter.curr;
         }
-        newMeters[k].curr = null;
-        newMeters[k].date = '';
-        newMeters[k].photoId = null;
-        newMeters[k].replaced = false;
-        newMeters[k].oldFinal = null;
+        meter.curr = null;
+        meter.date = '';
+        meter.photoId = null;
+        meter.replaced = false;
+        meter.oldFinal = null;
       });
-      newMeters.sewage.manualVolume = null;
+
+      const previousCurrentPeriod = appState.currentPeriod;
+      const previousActivityLog = JSON.parse(JSON.stringify(appState.activityLog || {}));
+      const nextPaidStatus = {
+        rent: false,
+        electricity: false,
+        gas: false,
+        coldWater: false,
+        hotWater: false,
+        sewage: false
+      };
+      (s.customRecurringServices || []).filter(service => service.enabled).forEach(service => {
+        nextPaidStatus['rec_' + service.id] = false;
+      });
 
       appState.currentPeriod = {
         monthKey: nextMonthKey,
@@ -4235,22 +4536,29 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         meters: newMeters,
         extraItems: [],
         tenantExpenses: [],
-        paidStatus: {
-          rent: false,
-          electricity: false,
-          gas: false,
-          coldWater: false,
-          hotWater: false,
-          sewage: false
-        }
+        paidStatus: nextPaidStatus
       };
 
       logActivity('close', `Закрыт период: ${historyRecord.label}`);
-      await saveState();
-      await cleanupOrphanedPhotos();
+      try {
+        await saveStateWithHistory(historyRecord);
+      } catch (error) {
+        appState.currentPeriod = previousCurrentPeriod;
+        appState.activityLog = previousActivityLog;
+        renderApp();
+        showToast('Месяц НЕ закрыт: не удалось сохранить архив. Данные оставлены без изменений.');
+        console.error('Ошибка закрытия месяца:', error);
+        return;
+      }
+      let deletedPhotoCount = 0;
+      try {
+        deletedPhotoCount = await cleanupOrphanedPhotos();
+      } catch (error) {
+        console.warn('Очистка старых фото пропущена:', error);
+      }
       closeModal();
       renderApp();
-      showToast(`Месяц «${historyRecord.label}» сохранён в историю!`);
+      showToast(`Месяц «${historyRecord.label}» сохранён в историю${deletedPhotoCount ? `; удалено старых фото: ${deletedPhotoCount}` : ''}.`);
     }
 
     function getNextMonthKey(monthKey) {
@@ -4287,17 +4595,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             <div onclick="openHistoryDetails('${item.id}')" class="p-4 rounded-3xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-between cursor-pointer active:scale-[0.99] transition">
               <div>
                 <div class="flex items-center gap-2">
-                  <span class="font-extrabold text-base">${item.label}</span>
+                  <span class="font-extrabold text-base">${escapeHtml(item.label)}</span>
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.paid ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-amber-100 text-amber-700'}">
                     ${item.paid ? 'Оплачено' : 'Не оплачено'}
                   </span>
                 </div>
                 <div class="text-xs text-slate-500 mt-1">
-                  Коммуналка: ${formatMoney(item.summary.utilitiesTotal)} ${item.enabledServices?.rent ? '• Аренда: ' + formatMoney(item.summary.rentCost) : ''}
+                  Коммуналка: ${formatMoney(item.summary.utilitiesTotal, item.currency || appState.settings.currency)} ${item.enabledServices?.rent ? '• Аренда: ' + formatMoney(item.summary.rentCost, item.currency || appState.settings.currency) : ''}
                 </div>
               </div>
               <div class="text-right">
-                <div class="font-extrabold text-base text-indigo-600 dark:text-indigo-400">${formatMoney(item.summary.grandTotal)}</div>
+                <div class="font-extrabold text-base text-indigo-600 dark:text-indigo-400">${formatMoney(item.summary.grandTotal, item.currency || appState.settings.currency)}</div>
                 <span class="text-[11px] text-slate-400">Открыть →</span>
               </div>
             </div>
@@ -4316,6 +4624,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const extras = item.extraItems || [];
       const expenses = item.tenantExpenses || [];
       const photoButtons = [];
+      const archivedCurrency = item.currency || appState.settings.currency;
+      const money = value => formatMoney(value, archivedCurrency);
 
       Object.keys(m).forEach(k => {
         if (m[k]?.photoId) {
@@ -4338,23 +4648,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         <div class="space-y-3 text-xs">
           <div class="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-between">
             <span class="font-bold text-slate-700 dark:text-slate-200">Общая сумма за месяц</span>
-            <span class="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">${formatMoney(sum.grandTotal)}</span>
+            <span class="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">${money(sum.grandTotal)}</span>
           </div>
 
           <div class="space-y-2">
-            ${item.enabledServices?.rent ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🏠 Аренда</span><b>${formatMoney(sum.rentCost)}</b></div>` : ''}
+            ${item.enabledServices?.rent ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🏠 Аренда</span><b>${money(sum.rentCost)}</b></div>` : ''}
             ${item.enabledServices?.electricity ? (
               item.electricityMode === 'dual'
                 ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 space-y-1">
-                     <div class="flex justify-between"><span>☀️ Свет День (${formatNum(m.elecDay.prev)} → ${formatNum(m.elecDay.curr)})</span><b>${formatMoney(sum.elecDayCost)}</b></div>
-                     <div class="flex justify-between"><span>🌙 Свет Ночь (${formatNum(m.elecNight.prev)} → ${formatNum(m.elecNight.curr)})</span><b>${formatMoney(sum.elecNightCost)}</b></div>
+                     <div class="flex justify-between"><span>☀️ Свет День (${formatNum(m.elecDay.prev)} → ${formatNum(m.elecDay.curr)})</span><b>${money(sum.elecDayCost)}</b></div>
+                     <div class="flex justify-between"><span>🌙 Свет Ночь (${formatNum(m.elecNight.prev)} → ${formatNum(m.elecNight.curr)})</span><b>${money(sum.elecNightCost)}</b></div>
                    </div>`
-                : `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>⚡ Свет (${formatNum(m.elecSingle.prev)} → ${formatNum(m.elecSingle.curr)})</span><b>${formatMoney(sum.elecSingleCost)}</b></div>`
+                : `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>⚡ Свет (${formatNum(m.elecSingle.prev)} → ${formatNum(m.elecSingle.curr)})</span><b>${money(sum.elecSingleCost)}</b></div>`
             ) : ''}
-            ${item.enabledServices?.gas ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🔥 Газ (${formatNum(m.gas.prev)} → ${formatNum(m.gas.curr)}, тариф ${t.gas})</span><b>${formatMoney(sum.gasCost)}</b></div>` : ''}
-            ${item.enabledServices?.coldWater ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>💧 Хол. вода (${formatNum(m.coldWater.prev)} → ${formatNum(m.coldWater.curr)})</span><b>${formatMoney(sum.coldCost)}</b></div>` : ''}
-            ${item.enabledServices?.hotWater ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>♨️ Гор. вода (${formatNum(m.hotWater.prev)} → ${formatNum(m.hotWater.curr)})</span><b>${formatMoney(sum.hotCost)}</b></div>` : ''}
-            ${item.enabledServices?.sewage ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🚰 Водоотведение (${formatNum(sum.sewageUsage)} м³)</span><b>${formatMoney(sum.sewageCost)}</b></div>` : ''}
+            ${item.enabledServices?.gas ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🔥 Газ (${formatNum(m.gas.prev)} → ${formatNum(m.gas.curr)}, тариф ${t.gas})</span><b>${money(sum.gasCost)}</b></div>` : ''}
+            ${item.enabledServices?.coldWater ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>💧 Хол. вода (${formatNum(m.coldWater.prev)} → ${formatNum(m.coldWater.curr)})</span><b>${money(sum.coldCost)}</b></div>` : ''}
+            ${item.enabledServices?.hotWater ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>♨️ Гор. вода (${formatNum(m.hotWater.prev)} → ${formatNum(m.hotWater.curr)})</span><b>${money(sum.hotCost)}</b></div>` : ''}
+            ${item.enabledServices?.sewage ? `<div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between"><span>🚰 Водоотведение (${formatNum(sum.sewageUsage)} м³)</span><b>${money(sum.sewageCost)}</b></div>` : ''}
             ${Object.keys(m).filter(k => !METER_META[k] && k !== 'sewage').map(k => {
               const custom = m[k];
               const meta = custom.customMeta || { name: k, unit: 'ед.' };
@@ -4368,13 +4678,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             ${recurring.map(srv => `
               <div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between gap-2">
                 <span>${escapeHtml(srv.icon || '📌')} ${escapeHtml(srv.name || 'Постоянная услуга')}</span>
-                <b class="shrink-0">${formatMoney(srv.amount)}</b>
+                <b class="shrink-0">${money(srv.amount)}</b>
               </div>
             `).join('')}
             ${extras.map(extra => `
               <div class="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 flex justify-between gap-2">
                 <span>🧾 ${escapeHtml(extra.title || 'Доп. платёж')} <span class="text-slate-400">${formatDateRU(extra.date)}</span></span>
-                <b class="shrink-0">${formatMoney(extra.amount)}</b>
+                <b class="shrink-0">${money(extra.amount)}</b>
               </div>
             `).join('')}
           </div>
@@ -4385,7 +4695,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               ${expenses.map(expense => `
                 <div class="flex justify-between gap-2 text-[11px]">
                   <span>${escapeHtml(expense.title || 'Чек')} <span class="text-slate-400">${formatDateRU(expense.date)}</span>${expense.note ? `<br><span class="text-slate-400">${escapeHtml(expense.note)}</span>` : ''}</span>
-                  <b class="shrink-0">${formatMoney(expense.amount)}</b>
+                  <b class="shrink-0">${money(expense.amount)}</b>
                 </div>
               `).join('')}
             </div>
@@ -4417,30 +4727,45 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if (!item) return;
       openConfirmModal(
         'Вернуть месяц в текущие?',
-        `Архив за «${item.label}» снова станет текущим периодом, а запись из истории будет удалена. Текущие незакрытые данные будут заменены.`,
+        `Архив за «${item.label}» снова станет текущим периодом вместе с арендой, услугами, тарифами, валютой и статусами оплаты на момент закрытия. Текущие незакрытые данные будут заменены.`,
         async () => {
+          const previousAppState = JSON.parse(JSON.stringify(appState));
           const current = appState.currentPeriod;
           const paid = item.paid === true;
+          const fallbackPaidStatus = {
+            rent: paid,
+            electricity: paid,
+            gas: paid,
+            coldWater: paid,
+            hotWater: paid,
+            sewage: paid
+          };
           appState.currentPeriod = {
             monthKey: item.monthKey || current.monthKey,
             label: item.label || formatMonthLabel(item.monthKey),
             meters: JSON.parse(JSON.stringify(item.meters || current.meters)),
             extraItems: JSON.parse(JSON.stringify(item.extraItems || [])),
             tenantExpenses: JSON.parse(JSON.stringify(item.tenantExpenses || [])),
-            paidStatus: {
-              rent: paid,
-              electricity: paid,
-              gas: paid,
-              coldWater: paid,
-              hotWater: paid,
-              sewage: paid
-            }
+            paidStatus: item.paidStatus ? JSON.parse(JSON.stringify(item.paidStatus)) : fallbackPaidStatus
           };
           if (item.tariffs) appState.settings.tariffs = JSON.parse(JSON.stringify(item.tariffs));
           if (item.electricityMode) appState.settings.electricityMode = item.electricityMode;
           if (item.enabledServices) appState.settings.enabledServices = { ...appState.settings.enabledServices, ...item.enabledServices };
-          await dbDelete('history', item.id);
-          await saveState();
+          if (item.currency) appState.settings.currency = item.currency;
+          if (item.rentAmount !== undefined) appState.settings.rentAmount = parseNum(item.rentAmount);
+          if (item.deductTenantExpenses !== undefined) appState.settings.deductTenantExpenses = !!item.deductTenantExpenses;
+          if (item.billingStartDay !== undefined) appState.settings.billingStartDay = item.billingStartDay;
+          if (Array.isArray(item.customRecurringServices)) {
+            appState.settings.customRecurringServices = JSON.parse(JSON.stringify(item.customRecurringServices));
+          }
+          try {
+            await saveStateAndDeleteHistory(item.id);
+          } catch (error) {
+            appState = previousAppState;
+            rootState.properties[rootState.activePropertyId] = appState;
+            showToast('Месяц не возвращён: не удалось атомарно обновить базу.');
+            return;
+          }
           closeModal();
           renderApp();
           showToast(`Месяц «${item.label}» возвращён в текущие`);
@@ -4454,6 +4779,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const item = await dbGet('history', histId);
       if (!item) return;
       item.paid = !item.paid;
+      item.paidStatus = item.paidStatus || {};
+      ['rent', 'electricity', 'gas', 'coldWater', 'hotWater', 'sewage'].forEach(key => {
+        item.paidStatus[key] = item.paid;
+      });
+      Object.keys(item.paidStatus).filter(key => key.startsWith('rec_')).forEach(key => {
+        item.paidStatus[key] = item.paid;
+      });
+      (item.extraItems || []).forEach(entry => { entry.paid = item.paid; });
       await dbPut('history', item);
       openHistoryDetails(histId);
       renderApp();
@@ -4574,7 +4907,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
                   <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
                     <span class="text-[10px] font-bold text-slate-600 dark:text-slate-300">${Math.round(m.utilities)}</span>
                     <div style="height: ${heightPct}%" class="w-full max-w-[36px] rounded-t-xl bg-gradient-to-t from-indigo-600 to-indigo-400 transition-all"></div>
-                    <span class="text-[11px] font-semibold text-slate-500">${m.label}</span>
+                    <span class="text-[11px] font-semibold text-slate-500">${escapeHtml(m.label)}</span>
                   </div>
                 `;
               }).join('')}
@@ -4636,7 +4969,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-500 mb-1">Стоимость аренды (${s.currency})</label>
-                <input type="text" inputmode="decimal" value="${escapeHtml(s.rentAmount)}" onchange="updateSetting('rentAmount', Math.max(0, parseNum(this.value)))" class="w-full px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs font-extrabold" />
+                <input type="text" inputmode="decimal" value="${escapeHtml(s.rentAmount)}" onchange="updateMoneySetting('rentAmount', this.value, this)" class="w-full px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs font-extrabold" />
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-500 mb-1">Валюта</label>
@@ -4708,8 +5041,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             </label>
 
             <button onclick="requestSystemNotificationTest()" class="w-full py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 text-xs font-bold">
-              🔔 Включить и проверить push-уведомление Android
+              🔔 Проверить системное уведомление
             </button>
+            <p class="text-[10px] text-slate-500 text-center">Это проверка уведомлений на устройстве. Фоновая push-доставка при закрытом приложении не подключена.</p>
           </div>
 
           <!-- Включение / отключение услуг -->
@@ -4759,7 +5093,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
                       <span class="text-xs font-bold truncate">${escapeHtml(srv.name)}</span>
                     </label>
                     <div class="flex items-center gap-1 shrink-0">
-                      <input type="text" inputmode="decimal" value="${escapeHtml(srv.amount)}" onchange="updateRecurringServiceAmount(${idx}, this.value)" class="w-16 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-right" />
+                      <input type="text" inputmode="decimal" value="${escapeHtml(srv.amount)}" onchange="updateRecurringServiceAmount(${idx}, this.value, this)" class="w-16 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-right" />
                       <span class="text-xs text-slate-400">${s.currency}</span>
                       <button onclick="deleteRecurringService(${idx})" aria-label="Удалить постоянную услугу" class="p-1.5 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-600 text-xs">✕</button>
                     </div>
@@ -4876,13 +5210,30 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       }
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
-        new Notification('Моя коммуналка', {
-          body: `Напоминания включены! Мы напомним о подаче показаний ${appState.settings.reminderDay || 20}-го числа.`
-        });
-        showToast('Уведомления разрешены!');
+        const registration = await navigator.serviceWorker?.getRegistration();
+        const body = `Проверка уведомлений. Встроенный календарь напомнит о показаниях ${appState.settings.reminderDay || 20}-го числа при открытии приложения.`;
+        if (registration?.showNotification) {
+          await registration.showNotification('Моя коммуналка', { body, icon: './icons/icon-192.png' });
+        } else {
+          new Notification('Моя коммуналка', { body });
+        }
+        showToast('Тест уведомления отправлен');
       } else {
         showToast('Разрешение на уведомления не выдано');
       }
+    }
+
+    async function updateMoneySetting(key, val, input = null) {
+      const parsed = parseNumStrict(val);
+      if (parsed === null || parsed < 0) {
+        markInputInvalid(input);
+        showToast('Введите неотрицательную сумму');
+        return;
+      }
+      appState.settings[key] = parsed;
+      await saveState();
+      renderApp();
+      showToast('Настройка сохранена');
     }
 
     async function updateSetting(key, val) {
@@ -4904,7 +5255,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }
 
     async function updateTariff(key, val) {
-      appState.settings.tariffs[key] = Math.max(0, parseNum(val));
+      const parsed = parseNumStrict(val);
+      if (parsed === null || parsed < 0) {
+        showToast('Тариф должен быть неотрицательным числом');
+        renderApp();
+        return;
+      }
+      appState.settings.tariffs[key] = parsed;
       await saveState();
       showToast('Тариф обновлён');
     }
@@ -4961,11 +5318,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     async function saveNewRecurringService() {
       const icon = document.getElementById('rs-icon').value.trim() || '📌';
       const name = document.getElementById('rs-name').value.trim();
-      const amount = Math.max(0, parseNum(document.getElementById('rs-amount').value));
+      const amountInput = document.getElementById('rs-amount');
+      const parsedAmount = parseNumStrict(amountInput.value);
       if (!name) {
         showToast('Введите название услуги');
         return;
       }
+      if (parsedAmount === null || parsedAmount < 0) {
+        markInputInvalid(amountInput);
+        showToast('Сумма услуги должна быть числом');
+        return;
+      }
+      const amount = parsedAmount;
       if (!Array.isArray(appState.settings.customRecurringServices)) {
         appState.settings.customRecurringServices = [];
       }
@@ -4988,8 +5352,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       renderApp();
     }
 
-    async function updateRecurringServiceAmount(idx, val) {
-      appState.settings.customRecurringServices[idx].amount = Math.max(0, round2(parseNum(val)));
+    async function updateRecurringServiceAmount(idx, val, input = null) {
+      const parsed = parseNumStrict(val);
+      if (parsed === null || parsed < 0) {
+        markInputInvalid(input);
+        showToast('Сумма услуги должна быть числом');
+        renderApp();
+        return;
+      }
+      appState.settings.customRecurringServices[idx].amount = round2(parsed);
       await saveState();
       renderApp();
       showToast('Сумма услуги обновлена');
@@ -5076,9 +5447,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const name = document.getElementById('cm-name').value.trim();
       const icon = document.getElementById('cm-icon').value.trim() || '📟';
       const unit = document.getElementById('cm-unit').value.trim() || 'ед.';
-      const initialPrev = Math.max(0, parseNum(document.getElementById('cm-prev').value));
+      const prevInput = document.getElementById('cm-prev');
+      const initialPrev = parseNumStrict(prevInput.value);
       if (!name) {
         showToast('Введите название счётчика');
+        return;
+      }
+      if (initialPrev === null || initialPrev < 0) {
+        markInputInvalid(prevInput);
+        showToast('Начальное показание должно быть числом');
         return;
       }
       if (!Array.isArray(appState.settings.customMeters)) appState.settings.customMeters = [];
@@ -5355,6 +5732,67 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       input.click();
     }
 
+    function isSafeStoredId(value) {
+      return typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value);
+    }
+
+    function validateRestorePayload(rootCandidate, history, photos) {
+      if (!rootCandidate || typeof rootCandidate !== 'object' || !rootCandidate.properties) {
+        throw new Error('В файле отсутствует состояние приложения');
+      }
+      const propertyEntries = Object.entries(rootCandidate.properties);
+      if (propertyEntries.length === 0) throw new Error('В файле нет ни одной квартиры');
+      if (!isSafeStoredId(rootCandidate.activePropertyId) || !rootCandidate.properties[rootCandidate.activePropertyId]) {
+        throw new Error('Некорректно указана активная квартира');
+      }
+      const referencedPhotoIds = new Set();
+      const collectPeriodRefs = period => {
+        Object.entries(period?.meters || {}).forEach(([meterId, meter]) => {
+          if (!isSafeStoredId(meterId)) throw new Error('Недопустимый идентификатор счётчика');
+          if (meter?.photoId) {
+            if (!isSafeStoredId(meter.photoId)) throw new Error('Недопустимый идентификатор фотографии счётчика');
+            referencedPhotoIds.add(meter.photoId);
+          }
+        });
+        [...(period?.extraItems || []), ...(period?.tenantExpenses || [])].forEach(item => {
+          if (item?.photoId) {
+            if (!isSafeStoredId(item.photoId)) throw new Error('Недопустимый идентификатор фотографии платежа');
+            referencedPhotoIds.add(item.photoId);
+          }
+        });
+      };
+
+      propertyEntries.forEach(([propertyId, property]) => {
+        if (!isSafeStoredId(propertyId)) throw new Error('Недопустимый идентификатор квартиры');
+        if (!property?.settings || !property?.currentPeriod) throw new Error('Повреждены данные квартиры');
+        property.id = propertyId;
+        collectPeriodRefs(property.currentPeriod);
+      });
+
+      if (!Array.isArray(history)) throw new Error('История должна быть массивом');
+      history.forEach(item => {
+        if (!isSafeStoredId(item?.id)) throw new Error('Недопустимый идентификатор архивного месяца');
+        if (item.propertyId && !rootCandidate.properties[item.propertyId]) throw new Error('Архив ссылается на отсутствующую квартиру');
+        if (!/^\d{4}-\d{2}$/.test(item.monthKey || '')) throw new Error('Некорректный месяц в истории');
+        collectPeriodRefs(item);
+      });
+
+      if (!Array.isArray(photos)) throw new Error('Фотографии должны быть массивом');
+      const photoIds = new Set();
+      photos.forEach(photo => {
+        if (!isSafeStoredId(photo?.id)) throw new Error('Недопустимый идентификатор фотографии');
+        if (photoIds.has(photo.id)) throw new Error('В файле повторяются идентификаторы фотографий');
+        if (typeof photo.dataUrl !== 'string' || !photo.dataUrl.startsWith('data:image/')) {
+          throw new Error('Повреждены данные фотографии');
+        }
+        photoIds.add(photo.id);
+      });
+      for (const photoId of referencedPhotoIds) {
+        if (!photoIds.has(photoId)) throw new Error('В файле отсутствует связанная фотография');
+      }
+      return rootCandidate;
+    }
+
     async function handleRestoreFile(e) {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
@@ -5362,49 +5800,44 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         showToast('Восстанавливаем данные...');
         const text = await file.text();
         const data = JSON.parse(text);
+        let candidateRoot;
+        let history = Array.isArray(data.history) ? JSON.parse(JSON.stringify(data.history)) : [];
+        const photos = Array.isArray(data.photos) ? JSON.parse(JSON.stringify(data.photos)) : [];
 
         if (data.rootState && data.rootState.properties) {
-          rootState = data.rootState;
-          rootState.activePropertyId = rootState.activePropertyId || Object.keys(rootState.properties)[0];
-          Object.keys(rootState.properties).forEach(propId => {
-            rootState.properties[propId] = migrateSingleStateToProperty(rootState.properties[propId], propId);
+          candidateRoot = JSON.parse(JSON.stringify(data.rootState));
+          candidateRoot.activePropertyId = candidateRoot.activePropertyId || Object.keys(candidateRoot.properties)[0];
+          Object.keys(candidateRoot.properties).forEach(propId => {
+            candidateRoot.properties[propId] = migrateSingleStateToProperty(candidateRoot.properties[propId], propId);
           });
-          appState = rootState.properties[rootState.activePropertyId] || Object.values(rootState.properties)[0];
-          ensureCustomMeterRecords(appState);
         } else if (data.state) {
           // Поддержка резервных копий v2 (одна квартира)
           const prop = migrateSingleStateToProperty(data.state);
-          rootState = {
+          candidateRoot = {
             id: 'app_root',
             schemaVersion: 3,
             themePreference: data.state.theme || 'system',
             activePropertyId: prop.id,
             properties: { [prop.id]: prop }
           };
-          appState = prop;
         } else {
           throw new Error('Неверный формат файла');
         }
 
-        // Очищаем старый корень состояния перед записью восстановленного
-        await dbDelete('state', 'app_root');
-        await saveState();
+        Object.values(candidateRoot.properties).forEach(property => ensureCustomMeterRecords(property));
+        validateRestorePayload(candidateRoot, history, photos);
+        candidateRoot.id = 'app_root';
+        await dbReplaceAll({ state: candidateRoot, history, photos });
 
-        if (Array.isArray(data.history)) {
-          for (const h of data.history) await dbPut('history', h);
-        }
+        rootState = candidateRoot;
+        appState = rootState.properties[rootState.activePropertyId] || Object.values(rootState.properties)[0];
         photoCache.clear();
-        if (Array.isArray(data.photos)) {
-          for (const p of data.photos) {
-            await dbPut('photos', p);
-            photoCache.set(p.id, p.dataUrl);
-          }
-        }
+        photos.forEach(photo => photoCache.set(photo.id, photo.dataUrl));
 
         showToast('Данные и фото восстановлены! Перезапуск...');
         setTimeout(() => location.reload(), 650);
       } catch (err) {
-        showToast('Ошибка восстановления: повреждённый или неверный файл');
+        showToast('Восстановление отменено: ' + (err.message || 'повреждённый файл'));
       }
     }
 
@@ -5491,6 +5924,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     // ============================================================================
     // ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ПРИ ЗАПУСКЕ
     // ============================================================================
+
+    window.addEventListener('unhandledrejection', event => {
+      console.error('Необработанная ошибка:', event.reason);
+      showToast('Операция не сохранена: ' + (event.reason?.message || 'неизвестная ошибка'));
+      event.preventDefault();
+    });
 
     window.addEventListener('DOMContentLoaded', async () => {
       try {
