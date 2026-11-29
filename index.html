@@ -1755,7 +1755,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             <div>
               <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">📅 Дата снятия начальных показаний</label>
               <p class="text-[11px] text-slate-600 dark:text-slate-300 mb-2">Поставьте дату, когда вы фотографировали счётчики. Она сохранится у всех начальных показаний.</p>
-              <input id="ob-reading-date" type="date" value="${escapeHtml(previousReadingDate)}" class="w-full px-3.5 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-base font-extrabold" />
+              <input id="ob-reading-date" aria-label="Дата первых показаний" type="date" value="${escapeHtml(previousReadingDate)}" class="w-full px-3.5 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-base font-extrabold" />
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="document.getElementById('ob-reading-date').value=getTodayISO()" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Сегодня</button>
@@ -1767,18 +1767,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Название квартиры</label>
-              <input id="ob-apt-name" type="text" value="${escapeHtml(s.apartmentName)}" placeholder="Квартира на Победы" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium" />
+              <input id="ob-apt-name" aria-label="Название квартиры" type="text" value="${escapeHtml(s.apartmentName)}" placeholder="Квартира на Победы" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Имя хозяйки</label>
-              <input id="ob-landlady" type="text" value="${escapeHtml(s.landladyName)}" placeholder="Например: Елена" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium" />
+              <input id="ob-landlady" aria-label="Имя хозяйки" type="text" value="${escapeHtml(s.landladyName)}" placeholder="Например: Елена" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium" />
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Аренда / мес (${s.currency})</label>
-              <input id="ob-rent" type="text" inputmode="decimal" value="${escapeHtml(s.rentAmount)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+              <input id="ob-rent" type="text" inputmode="decimal" value="${escapeHtml(s.rentAmount)}" aria-label="Аренда в месяц" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Напоминать (число мес.)</label>
@@ -2286,7 +2286,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
           ${utilityItems.map(item => `
             <div class="p-3.5 rounded-2xl bg-white dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 shadow-sm flex items-center justify-between gap-3">
-              <div onclick="switchTab('meters')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+              <div onclick="switchTab('meters')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
                 <div class="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-700/70 flex items-center justify-center text-xl shrink-0">
                   ${item.icon}
                 </div>
@@ -2367,7 +2367,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if (diff <= 3 && diff >= 0) {
         const daysLabel = diff === 0 ? 'сегодня!' : `осталось ${diff} дн.`;
         return `
-          <div onclick="switchTab('meters')" class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 flex items-center justify-between gap-2 cursor-pointer">
+          <button type="button" onclick="switchTab('meters')" class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 flex items-center justify-between gap-2 cursor-pointer w-full text-left">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="text-xl shrink-0">⏰</span>
               <div class="min-w-0">
@@ -2376,11 +2376,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               </div>
             </div>
             <span class="text-xs font-bold text-amber-800 dark:text-amber-200 shrink-0">Внести →</span>
-          </div>
+          </button>
         `;
       } else if (diff > 3 && diff <= 7) {
         return `
-          <div onclick="switchTab('meters')" class="p-3 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between gap-2 cursor-pointer">
+          <button type="button" onclick="switchTab('meters')" class="p-3 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between gap-2 cursor-pointer w-full text-left">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="text-lg shrink-0">📅</span>
               <div class="min-w-0">
@@ -2389,11 +2389,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               </div>
             </div>
             <span class="text-xs font-bold text-indigo-600 dark:text-indigo-300 shrink-0">Открыть →</span>
-          </div>
+          </button>
         `;
       } else if (diff < 0) {
         return `
-          <div onclick="switchTab('meters')" class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 cursor-pointer">
+          <button type="button" onclick="switchTab('meters')" class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 cursor-pointer w-full text-left">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="text-xl shrink-0">🔔</span>
               <div class="min-w-0">
@@ -2402,7 +2402,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               </div>
             </div>
             <span class="text-xs font-bold text-rose-700 dark:text-rose-200 shrink-0">Внести →</span>
-          </div>
+          </button>
         `;
       }
       return '';
@@ -2412,7 +2412,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const dates = Object.keys(appState.activityLog || {}).sort().reverse().slice(0, 4);
       if (dates.length === 0) return '';
       return `
-        <div onclick="openCalendarModal()" class="p-3 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between cursor-pointer">
+        <button type="button" onclick="openCalendarModal()" class="p-3 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between cursor-pointer w-full text-left">
           <div class="flex items-center gap-2.5 min-w-0">
             <span class="text-lg">🗓️</span>
             <div class="min-w-0">
@@ -2421,7 +2421,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             </div>
           </div>
           <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">Все даты →</span>
-        </div>
+        </button>
       `;
     }
 
@@ -2564,7 +2564,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             ` : `
               <div class="space-y-2">
                 ${p.extraItems.map((item, idx) => `
-                  <div onclick="openEditExtraItemModal(${idx})" class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition">
+                  <div onclick="openEditExtraItemModal(${idx})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition">
                     <div class="min-w-0 flex-1">
                       <div class="font-bold text-sm truncate">${escapeHtml(item.title)}</div>
                       <div class="text-[11px] text-slate-500">${formatDateRU(item.date)} ${item.note ? '• ' + escapeHtml(item.note) : ''} ${item.photoId ? '• 📷 Есть фото квитанции' : ''}</div>
@@ -2605,7 +2605,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             ` : `
               <div class="space-y-2">
                 ${p.tenantExpenses.map((exp, idx) => `
-                  <div onclick="openEditTenantExpenseModal(${idx})" class="p-3 rounded-2xl bg-white dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-800/50 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition">
+                  <div onclick="openEditTenantExpenseModal(${idx})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" class="p-3 rounded-2xl bg-white dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-800/50 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition">
                     <div class="min-w-0 flex-1">
                       <div class="font-bold text-sm truncate">${escapeHtml(exp.title)}</div>
                       <div class="text-[11px] text-slate-500">${formatDateRU(exp.date)} ${exp.note ? '• ' + escapeHtml(exp.note) : ''}</div>
@@ -2956,11 +2956,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
                   <span>Изм.</span>
                 </label>
               </div>
-              <input id="mi-prev" type="text" inputmode="decimal" value="${escapeHtml(meter.prev)}" disabled oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base font-bold opacity-75" />
+              <input id="mi-prev" aria-label="Предыдущие показания" type="text" inputmode="decimal" value="${escapeHtml(meter.prev)}" disabled oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base font-bold opacity-75" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-indigo-600 dark:text-indigo-400 mb-1">Новые показания (${meta.unit})</label>
-              <input id="mi-curr" type="text" inputmode="decimal" value="${escapeHtml(meter.curr ?? '')}" placeholder="Введите..." autofocus oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-indigo-500 text-base font-extrabold" />
+              <input id="mi-curr" aria-label="Новые показания" type="text" inputmode="decimal" value="${escapeHtml(meter.curr ?? '')}" placeholder="Введите..." autofocus oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-indigo-500 text-base font-extrabold" />
             </div>
           </div>
 
@@ -2972,7 +2972,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             </label>
             <div id="mi-replacement-panel" class="${meter.replaced ? 'block' : 'hidden'} p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-1.5">
               <label class="block text-[11px] font-bold text-amber-900 dark:text-amber-200">Финальное показание старого счётчика при снятии (${meta.unit}):</label>
-              <input id="mi-old-final" type="text" inputmode="decimal" value="${escapeHtml(meter.oldFinal ?? meter.prev)}" oninput="recalcModalPreview('${meterKey}')" class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-bold" />
+              <input id="mi-old-final" aria-label="Финальное показание старого счётчика" type="text" inputmode="decimal" value="${escapeHtml(meter.oldFinal ?? meter.prev)}" oninput="recalcModalPreview('${meterKey}')" class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-bold" />
               <p class="text-[10px] text-amber-700 dark:text-amber-300">Расход посчитается как: (старый − предыдущие) + новый счётчик.</p>
             </div>
           </div>
@@ -2988,13 +2988,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
                     <span>Изм.</span>
                   </label>
                 </div>
-                <input id="mi-tariff" type="text" inputmode="decimal" value="${escapeHtml(tariff)}" disabled oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-sm font-bold opacity-75" />
+                <input id="mi-tariff" aria-label="Тариф за единицу" type="text" inputmode="decimal" value="${escapeHtml(tariff)}" disabled oninput="recalcModalPreview('${meterKey}')" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-sm font-bold opacity-75" />
                 <p id="mi-tariff-warn" class="hidden text-[10px] text-amber-600 font-semibold mt-1">⚠️ Изменит тариф для всех месяцев</p>
               </div>
             `}
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Дата снятия показаний</label>
-              <input id="mi-date" type="date" value="${meter.date || getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
+              <input id="mi-date" aria-label="Дата показаний" type="date" value="${meter.date || getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
             </div>
           </div>
 
@@ -3352,21 +3352,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Название услуги</label>
-            <input id="ex-title" type="text" placeholder="Например: Отопление" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+            <input id="ex-title" aria-label="Название платежа" type="text" placeholder="Например: Отопление" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Сумма (${appState.settings.currency})</label>
-              <input id="ex-amount" type="text" inputmode="decimal" placeholder="0,00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+              <input id="ex-amount" aria-label="Сумма платежа" type="text" inputmode="decimal" placeholder="0,00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Дата</label>
-              <input id="ex-date" type="date" value="${getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
+              <input id="ex-date" aria-label="Дата платежа" type="date" value="${getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Комментарий</label>
-            <input id="ex-note" type="text" placeholder="Необязательно" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
+            <input id="ex-note" aria-label="Заметка к платежу" type="text" placeholder="Необязательно" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" onclick="captureModalReceipt(true, 'ex-photo-preview')" class="py-2.5 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold">📸 Фото квитанции</button>
@@ -3469,21 +3469,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         <div class="space-y-3.5">
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Название услуги</label>
-            <input id="ex-title" type="text" value="${escapeHtml(item.title)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+            <input id="ex-title" aria-label="Название платежа" type="text" value="${escapeHtml(item.title)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Сумма (${appState.settings.currency})</label>
-              <input id="ex-amount" type="text" inputmode="decimal" value="${escapeHtml(item.amount)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+              <input id="ex-amount" aria-label="Сумма платежа" type="text" inputmode="decimal" value="${escapeHtml(item.amount)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Дата</label>
-              <input id="ex-date" type="date" value="${escapeHtml(item.date || getTodayISO())}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
+              <input id="ex-date" aria-label="Дата платежа" type="date" value="${escapeHtml(item.date || getTodayISO())}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Комментарий</label>
-            <input id="ex-note" type="text" value="${escapeHtml(item.note || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
+            <input id="ex-note" aria-label="Заметка к платежу" type="text" value="${escapeHtml(item.note || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" onclick="captureModalReceipt(true, 'ex-photo-preview')" class="py-2.5 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold">📸 Заменить фото</button>
@@ -3546,21 +3546,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <p class="text-xs text-slate-500">Запишите покупку или мелкий ремонт для квартиры и сфотографируйте чек — этот пункт можно отправить хозяйке в отчёте.</p>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Что купили / сделали</label>
-            <input id="te-title" type="text" placeholder="Например: Замена крана / Лампочки" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+            <input id="te-title" aria-label="Наименование чека" type="text" placeholder="Например: Замена крана / Лампочки" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Сумма по чеку (${appState.settings.currency})</label>
-              <input id="te-amount" type="text" inputmode="decimal" placeholder="0,00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+              <input id="te-amount" aria-label="Сумма чека" type="text" inputmode="decimal" placeholder="0,00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Дата чека</label>
-              <input id="te-date" type="date" value="${getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
+              <input id="te-date" aria-label="Дата чека" type="date" value="${getTodayISO()}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Комментарий хозяйке (необязательно)</label>
-            <input id="te-note" type="text" placeholder="Например: В счёт аренды / согласовано" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
+            <input id="te-note" aria-label="Заметка к чеку" type="text" placeholder="Например: В счёт аренды / согласовано" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" onclick="captureModalReceipt(true, 'te-photo-preview')" class="py-2.5 px-3 rounded-xl bg-amber-500 text-white text-xs font-bold">📸 Сфотографировать чек</button>
@@ -3638,21 +3638,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         <div class="space-y-3.5">
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Что купили / сделали</label>
-            <input id="te-title" type="text" value="${escapeHtml(item.title)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+            <input id="te-title" aria-label="Наименование чека" type="text" value="${escapeHtml(item.title)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Сумма по чеку (${appState.settings.currency})</label>
-              <input id="te-amount" type="text" inputmode="decimal" value="${escapeHtml(item.amount)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+              <input id="te-amount" aria-label="Сумма чека" type="text" inputmode="decimal" value="${escapeHtml(item.amount)}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Дата чека</label>
-              <input id="te-date" type="date" value="${escapeHtml(item.date || getTodayISO())}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
+              <input id="te-date" aria-label="Дата чека" type="date" value="${escapeHtml(item.date || getTodayISO())}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Комментарий хозяйке</label>
-            <input id="te-note" type="text" value="${escapeHtml(item.note || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
+            <input id="te-note" aria-label="Заметка к чеку" type="text" value="${escapeHtml(item.note || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" onclick="captureModalReceipt(true, 'te-photo-preview')" class="py-2.5 px-3 rounded-xl bg-amber-500 text-white text-xs font-bold">📸 Заменить фото</button>
@@ -4524,6 +4524,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         summary: JSON.parse(JSON.stringify(calc))
       };
 
+      const existingHistory = (await dbGetAll('history')).find(history =>
+        history.monthKey === p.monthKey && (history.propertyId || rootState.activePropertyId) === rootState.activePropertyId
+      );
+      if (existingHistory) historyRecord.id = existingHistory.id;
+
       const nextMonthKey = getNextMonthKey(p.monthKey);
       const newMeters = JSON.parse(JSON.stringify(p.meters));
       Object.entries(newMeters).forEach(([key, meter]) => {
@@ -4619,7 +4624,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         <div class="space-y-3 pb-6">
           <p class="text-xs text-slate-500 px-1">Нажмите на любой месяц, чтобы посмотреть подробные показания, замороженные тарифы и фотографии.</p>
           ${list.map(item => `
-            <div onclick="openHistoryDetails('${item.id}')" class="p-4 rounded-3xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-between cursor-pointer active:scale-[0.99] transition">
+            <button type="button" onclick="openHistoryDetails('${item.id}')" class="p-4 rounded-3xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-between cursor-pointer active:scale-[0.99] transition w-full text-left">
               <div>
                 <div class="flex items-center gap-2">
                   <span class="font-extrabold text-base">${escapeHtml(item.label)}</span>
@@ -4637,7 +4642,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
                 <div class="font-extrabold text-base text-indigo-600 dark:text-indigo-400">${item.summary ? formatMoney(item.summary.grandTotal, item.currency || appState.settings.currency) : '—'}</div>
                 <span class="text-[11px] text-slate-400">Открыть →</span>
               </div>
-            </div>
+            </button>
           `).join('')}
         </div>
       `;
@@ -4757,7 +4762,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if (!item) return;
       openConfirmModal(
         'Вернуть месяц в текущие?',
-        `Архив за «${item.label}» снова станет текущим периодом вместе с арендой, услугами, тарифами, валютой и статусами оплаты на момент закрытия. Текущие незакрытые данные будут заменены.`,
+        `Архив за «${item.label}» снова станет текущим периодом вместе с арендой, услугами, тарифами, валютой и статусами оплаты на момент закрытия. Текущие незакрытые данные будут заменены, а архивная запись останется в истории.`,
         async () => {
           const previousAppState = JSON.parse(JSON.stringify(appState));
           const current = appState.currentPeriod;
@@ -4790,7 +4795,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           }
           ensureCustomMeterRecords(appState);
           try {
-            await saveStateAndDeleteHistory(item.id);
+            await saveState();
           } catch (error) {
             appState = previousAppState;
             rootState.properties[rootState.activePropertyId] = appState;
@@ -4799,7 +4804,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           }
           closeModal();
           renderApp();
-          showToast(`Месяц «${item.label}» возвращён в текущие`);
+          showToast(`Месяц «${item.label}» возвращён копией, архив остался`);
         },
         'Вернуть месяц',
         false
@@ -5042,7 +5047,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/70">
               <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Первый день расчётного месяца</span>
               <div class="flex items-center gap-1.5 shrink-0">
-                <input type="number" inputmode="numeric" min="1" max="28" value="${s.billingStartDay || 1}" onchange="updateSetting('billingStartDay', Math.min(28, Math.max(1, parseInt(this.value, 10) || 1)))" class="w-14 px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-extrabold text-center" />
+                <input type="number" inputmode="numeric" min="1" max="28" value="${s.billingStartDay || 1}" aria-label="Расчётный день месяца" onchange="updateSetting('billingStartDay', Math.min(28, Math.max(1, parseInt(this.value, 10) || 1)))" class="w-14 px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-extrabold text-center" />
                 <span class="text-xs text-slate-500">-е число</span>
               </div>
             </div>
@@ -5075,6 +5080,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               🔔 Проверить системное уведомление
             </button>
             <p class="text-[10px] text-slate-500 text-center">Это проверка уведомлений на устройстве. Фоновая push-доставка при закрытом приложении не подключена.</p>
+            <button onclick="exportReminderIcs()" class="w-full py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+              📅 Напоминание в календарь (.ics) — телефон напомнит сам
+            </button>
           </div>
 
           <!-- Включение / отключение услуг -->
@@ -5224,6 +5232,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             <button onclick="exportAppHtmlFile()" class="w-full py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">
               📲 Сохранить файл приложения на телефон (HTML)
             </button>
+            <div id="mk-storage-info" class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700 text-[11px] text-slate-500">Считаем занятое место…</div>
           </div>
 
           <!-- Повторный запуск мастера начальных показаний -->
@@ -5232,6 +5241,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           </button>
         </div>
       `;
+      updateStorageInfoCard();
     }
 
     async function requestSystemNotificationTest() {
@@ -5342,16 +5352,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <div class="grid grid-cols-4 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Значок</label>
-              <input id="rs-icon" type="text" value="🌐" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-base" />
+              <input id="rs-icon" aria-label="Иконка услуги" type="text" value="🌐" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-base" />
             </div>
             <div class="col-span-3">
               <label class="block text-xs font-semibold text-slate-500 mb-1">Название услуги</label>
-              <input id="rs-name" type="text" placeholder="Например: Интернет" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+              <input id="rs-name" aria-label="Название услуги" type="text" placeholder="Например: Интернет" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-500 mb-1">Сумма в месяц (${appState.settings.currency})</label>
-            <input id="rs-amount" type="text" inputmode="decimal" placeholder="250" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+            <input id="rs-amount" aria-label="Сумма услуги" type="text" inputmode="decimal" placeholder="250" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
           </div>
           <button onclick="saveNewRecurringService()" class="w-full py-3.5 rounded-2xl bg-indigo-600 text-white font-bold text-sm shadow-lg">
             Добавить услугу в расчёт
@@ -5463,21 +5473,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
           <div class="grid grid-cols-4 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Значок</label>
-              <input id="cm-icon" type="text" value="📟" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-base" />
+              <input id="cm-icon" aria-label="Иконка счётчика" type="text" value="📟" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-base" />
             </div>
             <div class="col-span-3">
               <label class="block text-xs font-semibold text-slate-500 mb-1">Название счётчика</label>
-              <input id="cm-name" type="text" placeholder="Например: Отопление" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+              <input id="cm-name" aria-label="Название счётчика" type="text" placeholder="Например: Отопление" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Единица измерения</label>
-              <input id="cm-unit" type="text" value="ед." placeholder="кВт·ч, м³, Гкал" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+              <input id="cm-unit" aria-label="Единица измерения" type="text" value="ед." placeholder="кВт·ч, м³, Гкал" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-500 mb-1">Начальное показание</label>
-              <input id="cm-prev" type="text" inputmode="decimal" value="0" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
+              <input id="cm-prev" aria-label="Начальное показание" type="text" inputmode="decimal" value="0" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-extrabold" />
             </div>
           </div>
           <button onclick="saveNewCustomMeter()" class="w-full py-3.5 rounded-2xl bg-cyan-600 text-white font-bold text-sm shadow-lg">Добавить счётчик</button>
@@ -5684,7 +5694,74 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     // ЭКСПОРТ И ВОССТАНОВЛЕНИЕ РЕЗЕРВНОЙ КОПИИ (ВКЛЮЧАЯ ВСЕ ФОТО И ВСЕ КВАРТИРЫ)
     // ============================================================================
 
+    async function updateStorageInfoCard() {
+      const el = document.getElementById('mk-storage-info');
+      if (!el) return;
+      const lines = [];
+      const lastBackup = localStorage.getItem('MK_LAST_BACKUP');
+      lines.push(lastBackup
+        ? 'Последняя копия: ' + formatDateRU(lastBackup.slice(0, 10)) + ' (' + lastBackup.slice(11, 16) + ')'
+        : 'Резервных копий ещё не было — сделайте первую');
+      try {
+        if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+          const est = await navigator.storage.estimate();
+          const mb = v => ((v || 0) / (1024 * 1024)).toFixed(1);
+          lines.push('Занято: ~' + mb(est.usage) + ' МБ из ' + mb(est.quota) + ' МБ доступных браузеру');
+        }
+        if (navigator.storage && typeof navigator.storage.persisted === 'function') {
+          const persisted = await navigator.storage.persisted();
+          lines.push(persisted
+            ? 'Хранилище закреплено: браузер не очистит данные без вашего решения'
+            : 'Хранилище не закреплено: браузер может удалить данные при нехватке места');
+        }
+      } catch (e) {}
+      el.innerHTML = lines.map(line => '<div>' + escapeHtml(line) + '</div>').join('');
+    }
+
+    function exportReminderIcs() {
+      const day = Math.min(28, Math.max(1, parseInt(appState.settings.billingStartDay, 10) || 1));
+      const icsEsc = value => String(value).replace(/\\/g, '\\\\').replace(/[,;]/g, ch => '\\' + ch);
+      const apartment = icsEsc(appState.settings.apartmentName || 'Квартира');
+      const now = new Date();
+      let year = now.getFullYear();
+      let month = now.getMonth();
+      if (now.getDate() >= day) {
+        month += 1;
+        if (month > 11) { month = 0; year += 1; }
+      }
+      const pad = n => String(n).padStart(2, '0');
+      const dateStamp = '' + year + pad(month + 1) + pad(day);
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Moya Kommunalka//RU',
+        'BEGIN:VEVENT',
+        'UID:mk-reminder-' + rootState.activePropertyId + '-' + day + '@moya-kommunalka',
+        'DTSTAMP:' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + 'T' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()),
+        'DTSTART;TZID=Europe/Kyiv:' + dateStamp + 'T090000',
+        'DTEND;TZID=Europe/Kyiv:' + dateStamp + 'T093000',
+        'RRULE:FREQ=MONTHLY;BYMONTHDAY=' + day,
+        'SUMMARY:Подать показания — ' + apartment,
+        'DESCRIPTION:Ежемесячное напоминание из приложения «Моя коммуналка»',
+        'BEGIN:VALARM',
+        'TRIGGER:-PT30M',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:Напоминание о показаниях',
+        'END:VALARM',
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'napominanie-pokazaniya.ics';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+      showToast('Напоминание на ' + day + '-е число каждого месяца сохранено в календарь');
+    }
+
     async function exportFullBackup() {
+      localStorage.setItem('MK_LAST_BACKUP', new Date().toISOString());
       showToast('Собираем резервную копию с фото...');
       const history = await dbGetAll('history');
       const photos = await dbGetAll('photos');
@@ -5718,6 +5795,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       a.click();
       URL.revokeObjectURL(url);
       showToast(`Файл сохранён: ${fileName}`);
+      updateStorageInfoCard();
     }
 
     // Сохранение/отправка самого файла приложения (index.html) через меню Android
@@ -6008,6 +6086,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         }
 
         applyTheme();
+        if (navigator.storage && typeof navigator.storage.persist === 'function') {
+          navigator.storage.persist().catch(() => {});
+        }
         renderApp();
 
         if (!appState.onboardingCompleted) {
