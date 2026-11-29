@@ -1,4 +1,4 @@
-const CACHE_NAME = 'moya-kommunalka-v2';
+const CACHE_NAME = 'moya-kommunalka-v3';
 const APP_SHELL = [
   './',
   './index.html',
