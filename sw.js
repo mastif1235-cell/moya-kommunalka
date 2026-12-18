@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'moya-kommunalka-';
-const CACHE_NAME = CACHE_PREFIX + 'v9';
+const CACHE_NAME = CACHE_PREFIX + 'v10';
 const home = new URL('./', self.location.href).href;
 const index = new URL('index.html', home).href;
 const assets = [

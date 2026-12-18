@@ -764,7 +764,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const DB_NAME = 'MoyaKommunalkaDB_v3';
     const DB_VERSION = 1;
     const LS_FALLBACK_STATE_KEY = 'MK_FALLBACK_STATE_V3';
-    const APP_VERSION = '1.4.2'; // при выпуске новой версии обновлять вместе с version.json и кэшем sw.js
+    const APP_VERSION = '1.4.3'; // при выпуске новой версии обновлять вместе с version.json и кэшем sw.js
     const LS_FALLBACK_HISTORY_KEY = 'MK_FALLBACK_HISTORY_V3';
     let db = null;
     let dbInitPromise = null;
@@ -1366,6 +1366,42 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       } catch (_) { return null; }
     }
 
+    function sheetArchiveUrl(value) {
+      return typeof value === 'string' && /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{15,100}\/edit#gid=\d{1,12}$/.test(value) ? value : '';
+    }
+
+    let archiveLinkBusy = false;
+    async function learnSheetArchiveLink(manual=false) {
+      const config = sheetArchiveConfig();
+      if (!config || sheetArchiveUrl(config.sheetUrl) || archiveLinkBusy) return;
+      archiveLinkBusy = true;
+      const control = new AbortController();
+      const timeout = setTimeout(()=>control.abort(),15000);
+      const button = document.getElementById('mk-sheets-link-retry');
+      if (button) button.disabled = true;
+      try {
+        const response = await fetch(config.url,{
+          method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
+          credentials:'omit',redirect:'follow',referrerPolicy:'no-referrer',
+          signal:control.signal,body:JSON.stringify({v:3,key:config.key,op:'link'})
+        });
+        const reply = await response.json();
+        const url = response.ok && reply?.ok === true && sheetArchiveUrl(reply.archiveUrl);
+        const latest = sheetArchiveConfig();
+        if (!latest || latest.url!==config.url || latest.key!==config.key) return;
+        if (!url) throw new Error('Archive link unavailable');
+        localStorage.setItem(SHEET_ARCHIVE_CONFIG,JSON.stringify({...latest,sheetUrl:url}));
+        const target = document.getElementById('mk-sheets-actions');
+        if (target) target.innerHTML = renderSheetArchiveActions(sheetArchiveConfig());
+      } catch (_) {
+        if (manual) showToast('Пока не удалось получить ссылку. Попробуйте чуть позже.');
+      } finally {
+        clearTimeout(timeout);
+        archiveLinkBusy=false;
+        if (button?.isConnected) button.disabled=false;
+      }
+    }
+
     function validSheetConnection(url, key) {
       return typeof url === 'string' && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url) &&
         typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
@@ -1641,12 +1677,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       renderApp();
     }
 
+    function renderSheetArchiveActions(config) {
+      const url = sheetArchiveUrl(config?.sheetUrl);
+      if (!config) return '<button type="button" onclick="openSheetArchiveSetup()" class="text-xs font-bold text-teal-700 dark:text-teal-300">Подключить Google Таблицу</button>';
+      const link = url
+        ? '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;padding:9px 12px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;font-size:12px">Открыть таблицу ↗</a>'
+        : '<button type="button" id="mk-sheets-link-retry" onclick="learnSheetArchiveLink(true)" class="text-xs font-bold text-teal-700 dark:text-teal-300">Получить ссылку на таблицу</button>';
+      return link + '<button type="button" onclick="syncSheetArchive(true)" class="text-xs font-bold text-teal-700 dark:text-teal-300">Повторить перенос</button><button type="button" onclick="disconnectSheetArchive()" class="text-xs text-slate-600 dark:text-slate-300">Отключить</button>';
+    }
+
     function renderSheetArchiveCard() {
-      const connected = !!sheetArchiveConfig();
+      const config = sheetArchiveConfig();
+      const connected = !!config;
       return `<section class="p-4 rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
         <h3 class="font-bold text-sm">📊 Архив в Google Таблице</h3>
         <p id="mk-sheets-status" aria-live="polite" class="text-xs text-slate-600 dark:text-slate-300">${escapeHtml(sheetArchiveMessage || (connected ? 'Автозапись включена. Показания остаются и на телефоне.' : 'Сначала переносится история, затем новые показания отправляются при наличии интернета.'))}</p>
-        ${connected ? '<button type="button" onclick="syncSheetArchive(true)" class="text-xs font-bold text-teal-700 dark:text-teal-300 mr-4">Повторить перенос</button><button type="button" onclick="disconnectSheetArchive()" class="text-xs text-slate-600 dark:text-slate-300">Отключить</button>' : '<button type="button" onclick="openSheetArchiveSetup()" class="text-xs font-bold text-teal-700 dark:text-teal-300">Подключить Google Таблицу</button>'}
+        <div id="mk-sheets-actions" style="display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;row-gap:10px">${renderSheetArchiveActions(config)}</div>
       </section>`;
     }
 
@@ -5379,6 +5425,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const s = appState.settings;
       const en = s.enabledServices;
       const t = s.tariffs;
+
+      void learnSheetArchiveLink();
 
       container.innerHTML = `
         <div class="space-y-4 pb-8">

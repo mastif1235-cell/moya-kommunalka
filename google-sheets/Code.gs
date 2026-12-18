@@ -9,6 +9,8 @@ function doPost(e) {
   try { b = JSON.parse(raw); } catch (_) { return answer({ok:false,code:'INVALID'}); }
   const props=PropertiesService.getScriptProperties();
   if (!archiveKeyMatches_(b?.key,props.getProperty('ARCHIVE_KEY'))) return answer({ok:false,code:'DENIED'});
+  // Return only the owner-bound Google link, and only after validating the key.
+  if (b.v===3 && b.op==='link') return answer({ok:true,archiveUrl:props.getProperty('ARCHIVE_BOOK_LINK') || ''});
   if (b.v!==3 || !Array.isArray(b.ids) || !b.ids.length || b.ids.length>40 ||
       !b.ids.every(id=>typeof id==='string' && /^[a-f0-9-]{36}:[0-9]{1,2}$/.test(id))) return answer({ok:false,code:'INVALID'});
   const lock=LockService.getScriptLock();
@@ -53,6 +55,11 @@ function flushArchive() {
   try {
     const all=props.getProperties();
     const now=Date.now();
+    if (!all.ARCHIVE_BOOK_LINK) {
+      const active=SpreadsheetApp.getActiveSpreadsheet();
+      const summary=active?.getSheetByName('По месяцам');
+      if (summary) props.setProperty('ARCHIVE_BOOK_LINK','https://docs.google.com/spreadsheets/d/'+active.getId()+'/edit#gid='+summary.getSheetId());
+    }
     if (!Object.keys(all).some(k=>k.startsWith('q:') || k.startsWith('a:'))) return;
     for (const [k,v] of Object.entries(all)) if (k.startsWith('a:') && now-JSON.parse(v).at>3*86400000) props.deleteProperty(k);
     const jobs=Object.keys(all).filter(k=>k.startsWith('q:')).sort((a,b)=>JSON.parse(all[a]).at-JSON.parse(all[b]).at).slice(0,6);

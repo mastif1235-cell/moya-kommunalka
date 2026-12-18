@@ -5,6 +5,8 @@ const http = require('node:http');
 const vm = require('node:vm');
 const key = 'b'.repeat(64);
 const endpoint = 'https://script.google.com/macros/s/TEST_ONLY/exec';
+const archiveId = 'synthetic-sheet-fixture-42';
+const archiveUrl = 'https://docs.google.com/spreadsheets/d/'+archiveId+'/edit#gid=745610';
 const grid = [['Месяц','Дата','Счётчик','Показание','Предыдущее','Ед.','Примечание','Код','Квартира','ID записи']];
 const summaryGrid = [['ID периода','Месяц','Квартира','Валюта','Итого','Коммуналка','К переводу','Счётчики','Начисления']];
 const requests = [];
@@ -15,11 +17,11 @@ const srv = http.createServer((req,res)=>{
   const file = new URL(req.url,'http://localhost').pathname.split('/moya-kommunalka/')[1] || 'index.html';
   if (!allowed.has(file)) return res.writeHead(404).end();
   const type = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.png') ? 'image/png' : file.endsWith('.html') ? 'text/html' : 'application/json';
-  const root = baseline ? dir + '/../kommun-audit' : dir;
+  const root = baseline ? dir + '/../kommun-sheets-private' : dir;
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'}).end(fs.readFileSync(root+'/'+file));
 });
 function sheetFor(grid) { return {
-  capacity:1000, getMaxRows(){return this.capacity;}, insertRowsAfter(_,n){this.capacity+=n;},
+  capacity:1000, getSheetId(){return 745610;}, getMaxRows(){return this.capacity;}, insertRowsAfter(_,n){this.capacity+=n;},
   getLastRow(){return grid.length;},
   getRange(r,c,n=1,m=1){
     if (r==='J1') return {getValue:()=>grid[0][9]};
@@ -40,11 +42,14 @@ const sandbox = {
   ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType:()=>s})},
   PropertiesService:{getScriptProperties:()=>({getProperty:n=>props.get(n)||null,getProperties:()=>Object.fromEntries(props),setProperty:(k,v)=>props.set(k,v),setProperties:o=>Object.entries(o).forEach(([k,v])=>props.set(k,v)),deleteProperty:k=>props.delete(k)})},
   LockService:{getScriptLock:()=>({tryLock:()=>true,hasLock:()=>true,releaseLock(){}})},
-  SpreadsheetApp:{getActiveSpreadsheet:()=>({getSheetByName:(name)=>{assert.ok(['Показания','Сводка','По месяцам'].includes(name));return name==='Показания'?dataSheet:summarySheet;}}),flush(){}}
+  SpreadsheetApp:{getActiveSpreadsheet:()=>({getId:()=>archiveId,getSheetByName:(name)=>{assert.ok(['Показания','Сводка','По месяцам'].includes(name));return name==='Показания'?dataSheet:summarySheet;}}),flush(){}}
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(dir+'/google-sheets/Code.gs','utf8'),sandbox);
 const serverResponse = raw => sandbox.doPost({postData:{contents:raw}});
+assert.equal(JSON.parse(serverResponse(JSON.stringify({v:3,op:'link'}))).code,'DENIED');
+sandbox.flushArchive();
+assert.equal(JSON.parse(serverResponse(JSON.stringify({v:3,key,op:'link'}))).archiveUrl,archiveUrl);
 assert.equal(JSON.parse(serverResponse(JSON.stringify({v:1,key:'c'.repeat(64),rows:[]}))).code,'DENIED');
 
 (async ()=>{
@@ -90,7 +95,7 @@ assert.equal(JSON.parse(serverResponse(JSON.stringify({v:1,key:'c'.repeat(64),ro
       closeModal();
     });
     baseline=false; await p.reload();
-    await p.waitForFunction(()=>sheetArchiveReady && APP_VERSION==='1.4.2');
+    await p.waitForFunction(()=>sheetArchiveReady && APP_VERSION==='1.4.3');
     await p.evaluate(()=>switchTab('settings'));
     await p.getByRole('button',{name:'Подключить Google Таблицу'}).click();
     await p.locator('#mk-sheets-code').fill('MK1.TEST_ONLY.'+key);
@@ -100,6 +105,26 @@ assert.equal(JSON.parse(serverResponse(JSON.stringify({v:1,key:'c'.repeat(64),ro
     assert.equal(summaryGrid.length,1);
     pauseTrigger=false;
     await p.locator('#mk-sheets-status').getByText('Таблица подтвердила перенос: 5 записей.').waitFor();
+    const link = p.getByRole('link',{name:'Открыть таблицу',exact:false});
+    assert.equal(await link.getAttribute('href'),archiveUrl);
+    assert.equal(await link.getAttribute('target'),'_blank');
+    await c.route(archiveUrl.split('#')[0],route=>route.fulfill({contentType:'text/plain',body:'test monthly archive'}));
+    const popupPromise=p.waitForEvent('popup');
+    await link.click();
+    const opened=await popupPromise;
+    await opened.waitForURL(archiveUrl);
+    await opened.close();
+    const retry=await p.getByRole('button',{name:'Повторить перенос'}).boundingBox();
+    const off=await p.getByRole('button',{name:'Отключить',exact:true}).boundingBox();
+    assert.ok(off.x-(retry.x+retry.width)>=12 || off.y-(retry.y+retry.height)>=8);
+    assert.equal(await p.evaluate(()=>sheetArchiveUrl('javascript:alert(1)')),'');
+    assert.equal(await p.evaluate(()=>sheetArchiveUrl('https://docs.google.com.attacker.example/spreadsheets/d/synthetic-sheet-fixture-42/edit#gid=745610')),'');
+    await p.evaluate(()=>{const old=sheetArchiveConfig();delete old.sheetUrl;localStorage.setItem(SHEET_ARCHIVE_CONFIG,JSON.stringify(old));});
+    await p.reload();
+    await p.waitForFunction(()=>sheetArchiveReady);
+    await p.evaluate(()=>switchTab('settings'));
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),archiveUrl);
     assert.deepEqual(grid.slice(1).map(r=>r[3]).sort((a,b)=>a-b),[0,2,9,10.125,18]);
     assert.equal(grid.find(r=>r[3]===10.125)[0],'2026-12');
     assert.ok(!JSON.stringify(requests).includes('PRIVATE_'));
@@ -140,6 +165,6 @@ assert.equal(JSON.parse(serverResponse(JSON.stringify({v:1,key:'c'.repeat(64),ro
     assert.equal(grid.length,7);
     assert.ok([...props].every(([k])=>!k.startsWith('p:')&&!k.startsWith('q:')));
     assert.deepEqual(errors,[]);
-    console.log('PASS: v1.4.1 → v1.4.2, first import 5 rows; zero/day/night/custom; month boundary; private fields excluded; no duplicate after manual retry or lost ACK; saved value uploads after restart; invalid key rejected; no success before scoped trigger write; enabled-only lines, internet, archived currency, utilities/total/transfer verified.');
+    console.log('PASS: v1.4.2 → v1.4.3, first import 5 rows; zero/day/night/custom; month boundary; private fields excluded; no duplicate after manual retry or lost ACK; saved value uploads after restart; invalid key rejected; no success before scoped trigger write; enabled-only lines, internet, archived currency, utilities/total/transfer verified; authenticated archive link opens separately, preserves old connection and separates buttons.');
   } finally { await b.close(); srv.close(); }
 })().catch(e=>{console.error(e);srv.close();process.exitCode=1;});
