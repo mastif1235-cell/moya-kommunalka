@@ -764,7 +764,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const DB_NAME = 'MoyaKommunalkaDB_v3';
     const DB_VERSION = 1;
     const LS_FALLBACK_STATE_KEY = 'MK_FALLBACK_STATE_V3';
-    const APP_VERSION = '1.4.1'; // при выпуске новой версии обновлять вместе с version.json и кэшем sw.js
+    const APP_VERSION = '1.4.2'; // при выпуске новой версии обновлять вместе с version.json и кэшем sw.js
     const LS_FALLBACK_HISTORY_KEY = 'MK_FALLBACK_HISTORY_V3';
     let db = null;
     let dbInitPromise = null;
@@ -1335,6 +1335,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
         root.writeRevision = snapshot.writeRevision;
         updateCalendarBadge();
+        scheduleSheetArchive();
       });
     }
 
@@ -1349,6 +1350,304 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
     async function saveStateWithHistory(historyRecord) {
       await commitRootState(historyRecord);
+    }
+
+    // Opt-in, one-way readings archive; credentials never enter state or backups.
+    const SHEET_ARCHIVE_CONFIG = 'MK_SHEETS_CONFIG_V1';
+    const SHEET_ARCHIVE_ACK = 'MK_SHEETS_ACK_V1';
+    const SHEET_ARCHIVE_PENDING = 'MK_SHEETS_PENDING_V3';
+    let sheetArchiveTimer, sheetArchiveBusy = false, sheetArchiveAgain = false, sheetArchiveReady = false;
+    let sheetArchiveMessage = '';
+
+    function sheetArchiveConfig() {
+      try {
+        const conf = JSON.parse(localStorage.getItem(SHEET_ARCHIVE_CONFIG) || 'null');
+        return conf && validSheetConnection(conf.url, conf.key) ? conf : null;
+      } catch (_) { return null; }
+    }
+
+    function validSheetConnection(url, key) {
+      return typeof url === 'string' && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url) &&
+        typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
+    }
+
+    const ARCHIVE_METER_LINES = {
+      elecDay:['Свет · День','elecDayCost'], elecNight:['Свет · Ночь','elecNightCost'], elecSingle:['Свет','elecSingleCost'],
+      coldWater:['Холодная вода','coldCost'], hotWater:['Горячая вода','hotCost'], gas:['Газ','gasCost'],
+      sewage:['Водоотведение','sewageCost']
+    };
+    function archiveEnabledMeters(meterMap, owner, archived) {
+      const en = owner?.enabledServices;
+      const evid = k => (meterMap[k]?.curr !== null && meterMap[k]?.curr !== undefined && meterMap[k]?.curr !== '') ||
+        !!meterMap[k]?.history?.length;
+      const keep = new Set();
+      if (en?.electricity === true) {
+        for (const k of owner.electricityMode === 'dual' ? ['elecDay','elecNight'] : ['elecSingle']) keep.add(k);
+      } else if (en?.electricity === undefined && archived) {
+        ['elecDay','elecNight','elecSingle'].filter(evid).forEach(k=>keep.add(k));
+      }
+      for (const k of ['coldWater','hotWater','gas','sewage']) {
+        if (en?.[k] === true || (en?.[k] === undefined && archived && evid(k))) keep.add(k);
+      }
+      if (archived && !Array.isArray(owner?.customMeters)) {
+        // Legacy records do not have an enabled-meter snapshot. Never infer
+        // an enabled custom meter from an initialized placeholder alone.
+        for (const k of Object.keys(meterMap)) {
+          if (!ARCHIVE_METER_LINES[k] && evid(k)) keep.add(k);
+        }
+      } else {
+        (owner?.customMeters || []).filter(m=>m.enabled !== false).forEach(m=>keep.add(m.id));
+      }
+      return keep;
+    }
+    const archiveMoney = number => typeof number === 'number' && Number.isFinite(number) ? number : null;
+    const archiveTitle = (text, alt, max=90) => typeof text === 'string'
+      ? text.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max) || alt : alt;
+    const archiveApt = id => id === 'prop_default' ? 'Основная' : 'Объект ' + id.replace(/^prop_/,'').slice(0,45);
+    function archivePeriodRows(root, history) {
+      const rows = new Map();
+      const opts = { maximumFractionDigits:6, useGrouping:false };
+      const precise = new Intl.NumberFormat('uk-UA',opts);
+      const money = new Intl.NumberFormat('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+      const ids = Object.keys(root.properties || {});
+      const token = /^[a-zA-Z0-9_-]{1,80}$/;
+      function add(id,p,s,calc,archived) {
+        if (!p || typeof id !== 'string' || !token.test(id) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(p.monthKey || '')) return;
+        const m = p.meters || {}, en = s?.enabledServices || {};
+        const localeCurrency = archiveTitle(s.currency,'',8);
+        const currency = ['₴','$','€','UAH','USD','EUR'].includes(localeCurrency) ? localeCurrency : '';
+        const moneyText = n=> n===null ? '—' : money.format(n) + (currency ? ' '+currency : '');
+        const meterLines = [], serviceLines = [];
+        const enabled = archiveEnabledMeters(m,s,archived);
+        const isMeter = k => k !== 'sewage' || !['auto','manual'].includes(m[k]?.mode);
+        for (const k of [...Object.keys(ARCHIVE_METER_LINES).filter(k=>enabled.has(k)),...Array.from(enabled).filter(k=>!ARCHIVE_METER_LINES[k])]) {
+          const [label,costKey] = ARCHIVE_METER_LINES[k] || [];
+          const def = s.customMeters?.find(item=>item.id===k) || m[k]?.customMeta || {};
+          const reading = m[k]?.curr;
+          if (isMeter(k)) {
+            const actual = reading !== '' && reading !== null && reading !== undefined && Number.isFinite(Number(String(reading).replace(',','.')));
+            const unit = METER_META[k]?.unit || archiveTitle(def.unit,k==='sewage'?'м³':'ед.',24);
+            meterLines.push((label || archiveTitle(def.name,'Доп. счётчик')) + ': ' + (actual ? precise.format(Number(String(reading).replace(',','.'))) + ' ' + unit : 'не внесено'));
+          }
+          if (costKey) {
+            const amount = archiveMoney(calc?.[costKey]);
+            const usage = k==='sewage' && !isMeter(k) ? archiveMoney(calc?.sewageUsage) : null;
+            serviceLines.push(label + (usage===null?'':' ('+precise.format(usage)+' м³)') + ': ' + moneyText(amount));
+          }
+        }
+        if (en.rent) serviceLines.push('Аренда: ' + moneyText(archiveMoney(calc?.rentCost)));
+        const recurring = archived ? (p.recurringServices || []) : (calc?.recurringServices || []);
+        for (const service of recurring) {
+          const amount = Number(String(service?.amount ?? '').trim().replace(',','.'));
+          if (service && service.enabled !== false) serviceLines.push(archiveTitle(service.name,'Доп. услуга') + ': ' + moneyText(Number.isFinite(amount) ? amount : null));
+        }
+        if (en.extraCharges && p.extraItems?.length) {
+          for (const extra of p.extraItems) {
+            const amount = Number(String(extra?.amount ?? '').trim().replace(',','.'));
+            serviceLines.push(archiveTitle(extra?.title,'Разовый платёж') + ': ' + moneyText(Number.isFinite(amount) ? amount : null));
+          }
+        }
+        const key = id+'|'+p.monthKey;
+        const deduct = s.deductTenantExpenses === true && archiveMoney(calc?.tenantExpensesTotal)>0;
+        rows.set(key, [key,p.monthKey,archiveApt(id),currency,archiveMoney(calc?.grandTotal),archiveMoney(calc?.utilitiesTotal),
+          deduct ? archiveMoney(calc?.amountToTransfer) : null, meterLines.join('\n').slice(0,9000),serviceLines.join('\n').slice(0,9000)]);
+      }
+      history.forEach(p=>{ if (p && (p.propertyId || ids.length<=1)) add(p.propertyId || ids[0] || 'prop_default',p,p,p.summary,true); });
+      Object.entries(root.properties || {}).forEach(([id,owner])=>{
+        const p = owner?.currentPeriod, s = owner?.settings;
+        if (!p || !s) return;
+        add(id,p,s,calculateCurrentSummary(owner),false);
+      });
+      return [...rows.values()].sort((a,b)=>a[0].localeCompare(b[0]));
+    }
+
+    function meterArchiveRows(root, history) {
+      const latest = new Map();
+      const archivedSignatures = new Set();
+      const token = /^[a-zA-Z0-9_-]{1,80}$/;
+      const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+      const datePattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+      const clean = (v,max,alt) => typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max) || alt : alt;
+      function number(v) {
+        if (typeof v === 'string' && /^\d+(?:[.,]\d+)?$/.test(v.trim())) v = Number(v.trim().replace(',','.'));
+        return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : null;
+      }
+      const provinces = Object.keys(root.properties || {});
+      const legacyId = provinces.length === 1 ? provinces[0] : 'prop_default';
+      function addPeriod(id, period, property, archive) {
+        if (typeof id !== 'string' || !token.test(id) || !monthPattern.test(period?.monthKey || '')) return;
+        const month = period.monthKey;
+        const label = archiveApt(id);
+        const allowed = archiveEnabledMeters(period.meters || {}, archive ? period : property?.settings, archive);
+        for (const [code,meter] of Object.entries(period.meters || {})) {
+          if (!meter || !allowed.has(code) || !token.test(code) || (code === 'sewage' && (meter.mode === 'auto' || meter.mode === 'manual'))) continue;
+          const meta = METER_META[code] || meter.customMeta || property?.settings?.customMeters?.find(x=>x.id===code) || {};
+          const name = clean(meta.name,100,code === 'sewage' ? 'Водоотведение' : 'Дополнительный счётчик');
+          const unit = clean(meta.unit,24,code === 'sewage' ? 'м³' : 'ед.');
+          function add(r, isSnapshot) {
+            const curr = number(r?.curr), prev = number(r?.prev);
+            if (curr === null) return;
+            const date = typeof r.date === 'string' && datePattern.test(r.date) ? r.date : '';
+            if (!isSnapshot && !date) return;
+            const signature = JSON.stringify([id,code,date,curr,prev]);
+            // Month close carries the same 24-entry per-meter history into the next period.
+            if (!isSnapshot) {
+              const day = String(Math.min(28,Math.max(1,Number(property?.settings?.billingStartDay) || 1))).padStart(2,'0');
+              const first = month + '-' + day;
+              const next = getNextMonthKey(month) + '-' + day;
+              if (archivedSignatures.has(signature) || date < first || date >= next) return;
+            }
+            const key = [id,month,code,date].join('|');
+            latest.set(key,[key,month,date,code,name,curr,prev,unit,label]);
+            if (archive) archivedSignatures.add(signature);
+          }
+          if (Array.isArray(meter.history)) [...meter.history].reverse().forEach(r=>add(r,false));
+          add(meter,true);
+        }
+      }
+      [...history].sort((a,b)=>String(a?.monthKey||'').localeCompare(String(b?.monthKey||''))).forEach(p=>{
+        if (p && (p.propertyId || provinces.length <= 1)) {
+          const id = p.propertyId || legacyId;
+          addPeriod(id,p, {settings:{...root.properties?.[id]?.settings,billingStartDay:p.billingStartDay ?? root.properties?.[id]?.settings?.billingStartDay}},true);
+        }
+      });
+      Object.entries(root.properties || {}).forEach(([id,p])=>addPeriod(id,p.currentPeriod,p,false));
+      return [...latest.values()].sort((a,b)=>a[0].localeCompare(b[0]));
+    }
+
+    function showSheetArchiveStatus(message) {
+      sheetArchiveMessage = message;
+      const el = document.getElementById('mk-sheets-status');
+      if (el) el.textContent = message;
+    }
+
+    function scheduleSheetArchive(ms=900) {
+      if (!sheetArchiveReady || !sheetArchiveConfig()) return;
+      clearTimeout(sheetArchiveTimer);
+      sheetArchiveTimer = setTimeout(()=>void syncSheetArchive(false),ms);
+    }
+
+    async function syncSheetArchive(force=false) {
+      const conf = sheetArchiveConfig();
+      if (!conf) return;
+      if (navigator.onLine === false) return showSheetArchiveStatus('Нет интернета. Показания на телефоне, перенос возобновится при подключении.');
+      if (sheetArchiveBusy) { sheetArchiveAgain = true; return; }
+      sheetArchiveBusy = true;
+      try {
+        const run = async () => {
+          await rootWriteTail;
+          // Read committed data, not an in-flight edit or a stale tab.
+          const revision = await dbGet('state','app_root');
+          const history = revision?.properties ? await dbGetAll('history') : [];
+          const rows = revision?.properties ? meterArchiveRows(revision, history) : [];
+          const periods = revision?.properties ? archivePeriodRows(revision, history) : [];
+          const bytes = new TextEncoder().encode(JSON.stringify([rows,periods]));
+          const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v=>v.toString(16).padStart(2,'0')).join('');
+          if (!force && localStorage.getItem(SHEET_ARCHIVE_ACK) === digest) {
+            return showSheetArchiveStatus('Текущие показания уже перенесены.');
+          }
+          if (force) localStorage.removeItem(SHEET_ARCHIVE_ACK);
+          showSheetArchiveStatus('Переношу показания…');
+          const batches = [];
+          for (let i=0;i<rows.length;i+=150) batches.push({rows:rows.slice(i,i+150),periods:[]});
+          for (let i=0;i<periods.length;i+=3) batches.push({rows:[],periods:periods.slice(i,i+3)});
+          if (!batches.length) batches.push({rows:[],periods:[]});
+          let submission;
+          try { submission=JSON.parse(localStorage.getItem(SHEET_ARCHIVE_PENDING) || 'null'); } catch (_) {}
+          if (submission?.digest!==digest || typeof submission?.id!=='string') {
+            submission={digest,id:crypto.randomUUID()};
+            localStorage.setItem(SHEET_ARCHIVE_PENDING,JSON.stringify(submission));
+          }
+          const ids=batches.map((_,i)=>submission.id+':'+i);
+          if (ids.length>40) throw new Error('Архив не помещается в один перенос.');
+          async function exchange(payload) {
+            const current=sheetArchiveConfig();
+            if (!current || current.url!==conf.url || current.key!==conf.key) throw new Error('Подключение изменилось.');
+            const ctrl=new AbortController();
+            const timeout=setTimeout(()=>ctrl.abort(),20000);
+            try {
+              const response=await fetch(conf.url,{
+                method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
+                credentials:'omit',redirect:'follow',referrerPolicy:'no-referrer',
+                signal:ctrl.signal,body:JSON.stringify({v:3,key:conf.key,...payload})
+              });
+              const ack=await response.json();
+              if (!response.ok||ack?.ok!==true||!Array.isArray(ack.jobs)) throw new Error(ack?.code || 'Запись не подтверждена.');
+              return new Map(ack.jobs.map(x=>[x.id,x]));
+            } finally { clearTimeout(timeout); }
+          }
+          let seen=await exchange({op:'status',ids});
+          for (let i=0;i<ids.length;i++) {
+            if (!['queued','written'].includes(seen.get(ids[i])?.state)) {
+              const ack=await exchange({op:'put',ids:[ids[i]],...batches[i]});
+              seen.set(ids[i],ack.get(ids[i]));
+            }
+          }
+          const allWritten=()=>ids.every((id,i)=>{
+            const a=seen.get(id);
+            return a?.state==='written'&&a.accepted===batches[i].rows.length&&a.periods===batches[i].periods.length;
+          });
+          if (!allWritten()) {
+            showSheetArchiveStatus('Данные приняты в очередь Google. Жду подтверждения записи в таблицу.');
+            scheduleSheetArchive(12000);
+            return;
+          }
+          const current = sheetArchiveConfig();
+          if (!current || current.url!==conf.url || current.key!==conf.key) return;
+          localStorage.setItem(SHEET_ARCHIVE_ACK,digest);
+          localStorage.removeItem(SHEET_ARCHIVE_PENDING);
+          showSheetArchiveStatus(rows.length ? 'Таблица подтвердила перенос: ' + rows.length + ' записей.' : 'Подключено. Сохранённых показаний пока нет.');
+        };
+        if (navigator.locks?.request) await navigator.locks.request('mk-sheets-v1',run);
+        else await run();
+      } catch (_) {
+        showSheetArchiveStatus('Запись в таблицу не подтверждена. Данные на телефоне. Можно нажать «Повторить перенос».');
+      } finally {
+        sheetArchiveBusy = false;
+        if (sheetArchiveAgain) { sheetArchiveAgain = false; scheduleSheetArchive(); }
+      }
+    }
+
+    function openSheetArchiveSetup() {
+      document.getElementById('modal-title').textContent = 'Google Таблица';
+      document.getElementById('modal-body').innerHTML = `
+        <p class="mb-3 text-xs text-slate-600 dark:text-slate-300">Переносятся показания, начисления по подключённым услугам и итоги по месяцам. Фото, чеки, адреса и реквизиты не отправляются.</p>
+        <label class="block text-xs mb-3">Код подключения<input id="mk-sheets-code" type="password" autocapitalize="none" autocomplete="off" spellcheck="false" class="block w-full rounded-xl p-2 bg-slate-100 dark:bg-slate-900"></label>
+        <button type="button" onclick="connectSheetArchive()" class="w-full rounded-xl bg-teal-700 text-white py-3 text-sm font-bold">Подключить и перенести историю</button>`;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    function connectSheetArchive() {
+      const code = document.getElementById('mk-sheets-code').value.trim();
+      const [version, deployment, key] = code.split('.');
+      const url = 'https://script.google.com/macros/s/' + (deployment || '') + '/exec';
+      if (version !== 'MK1' || code.split('.').length !== 3 || !validSheetConnection(url,key)) return showToast('Проверьте код подключения');
+      try {
+        localStorage.setItem(SHEET_ARCHIVE_CONFIG,JSON.stringify({url,key}));
+        localStorage.removeItem(SHEET_ARCHIVE_ACK);
+      } catch (_) { return showToast('Не удалось сохранить подключение'); }
+      try { localStorage.removeItem(SHEET_ARCHIVE_PENDING); } catch (_) {}
+      closeModal();
+      renderApp();
+      void syncSheetArchive(true);
+    }
+
+    function disconnectSheetArchive() {
+      localStorage.removeItem(SHEET_ARCHIVE_CONFIG);
+      localStorage.removeItem(SHEET_ARCHIVE_ACK);
+      localStorage.removeItem(SHEET_ARCHIVE_PENDING);
+      clearTimeout(sheetArchiveTimer);
+      sheetArchiveMessage = '';
+      renderApp();
+    }
+
+    function renderSheetArchiveCard() {
+      const connected = !!sheetArchiveConfig();
+      return `<section class="p-4 rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
+        <h3 class="font-bold text-sm">📊 Архив в Google Таблице</h3>
+        <p id="mk-sheets-status" aria-live="polite" class="text-xs text-slate-600 dark:text-slate-300">${escapeHtml(sheetArchiveMessage || (connected ? 'Автозапись включена. Показания остаются и на телефоне.' : 'Сначала переносится история, затем новые показания отправляются при наличии интернета.'))}</p>
+        ${connected ? '<button type="button" onclick="syncSheetArchive(true)" class="text-xs font-bold text-teal-700 dark:text-teal-300 mr-4">Повторить перенос</button><button type="button" onclick="disconnectSheetArchive()" class="text-xs text-slate-600 dark:text-slate-300">Отключить</button>' : '<button type="button" onclick="openSheetArchiveSetup()" class="text-xs font-bold text-teal-700 dark:text-teal-300">Подключить Google Таблицу</button>'}
+      </section>`;
     }
 
     function logActivity(type, title, dateISO = null) {
@@ -1574,9 +1873,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       return roundVolume(Math.max(0, curr - prev));
     }
 
-    function calculateCurrentSummary() {
-      const s = appState.settings;
-      const p = appState.currentPeriod;
+    function calculateCurrentSummary(owner = appState) {
+      const s = owner.settings;
+      const p = owner.currentPeriod;
       const m = p.meters;
       const en = s.enabledServices;
       const t = s.tariffs;
@@ -4596,6 +4895,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         enabledServices: JSON.parse(JSON.stringify(s.enabledServices)),
         recurringServices: JSON.parse(JSON.stringify(calc.recurringServices || [])),
         customRecurringServices: JSON.parse(JSON.stringify(s.customRecurringServices || [])),
+        customMeters: JSON.parse(JSON.stringify(s.customMeters || [])),
         tariffs: JSON.parse(JSON.stringify(s.tariffs)),
         meters: JSON.parse(JSON.stringify(p.meters)),
         extraItems: JSON.parse(JSON.stringify(p.extraItems)),
@@ -5082,6 +5382,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
       container.innerHTML = `
         <div class="space-y-4 pb-8">
+          ${renderSheetArchiveCard()}
           <!-- Аренда и квартира -->
           <div class="p-4 rounded-3xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 space-y-3">
             <div class="flex items-center justify-between">
@@ -6240,6 +6541,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       event.preventDefault();
     });
 
+    window.addEventListener('online',()=>scheduleSheetArchive(100));
+    document.addEventListener('visibilitychange',()=>{ if (!document.hidden) scheduleSheetArchive(100); });
     window.addEventListener('DOMContentLoaded', async () => {
       try {
         await initDB();
@@ -6270,6 +6573,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           navigator.storage.persist().catch(() => {});
         }
         renderApp();
+
+        sheetArchiveReady = true;
+        scheduleSheetArchive();
 
         if (!appState.onboardingCompleted) {
           renderOnboarding();
