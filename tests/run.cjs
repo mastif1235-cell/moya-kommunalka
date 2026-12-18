@@ -1,7 +1,7 @@
 /**
  * Набор автотестов «Моя коммуналка».
  * Запуск локально:  npm install playwright && npx playwright install chromium && node tests/run.cjs
- * В CI: .github/workflows/tests.yml запускает этот же файл.
+ * Запускается локально; не требует GitHub Actions, сети или реальных данных.
  * Тесты запускают приложение в Chromium и проверяют расчёты, закрытие месяца,
  * восстановление копий, защиту от XSS, валидацию и доступность интерфейса.
  */
@@ -11,28 +11,46 @@ const http = require('http');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const PORT = 8099;
-const BASE = `http://127.0.0.1:${PORT}`;
+const SCOPE = '/moya-kommunalka/';
+let BASE;
+let offlineFixture = false;
+let newerVersionFixture = null;
+const FIXTURE_TIME = new Date('2026-11-25T12:00:00Z');
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const server = http.createServer((req, res) => {
-  let file = req.url.split('?')[0];
-  if (file === '/' || file === '') file = '/index.html';
+  if (offlineFixture) {
+    req.socket.destroy();
+    return;
+  }
+  const url = new URL(req.url, 'http://localhost');
+  if (!url.pathname.startsWith(SCOPE)) { res.writeHead(404); res.end('not found'); return; }
+  const file = url.pathname.slice(SCOPE.length) || 'index.html';
   const fullPath = path.join(ROOT, file);
   fs.readFile(fullPath, (err, data) => {
     if (err) { res.writeHead(404); res.end('not found'); return; }
     const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.json': 'application/json' };
     res.writeHead(200, { 'Content-Type': types[path.extname(fullPath)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    if (newerVersionFixture) {
+      if (file === 'index.html') {
+        data = data.toString().replace(/(const APP_VERSION = ')[^']+(')/, `$1${newerVersionFixture}$2`);
+      } else if (file === 'version.json') {
+        data = JSON.stringify({ version: newerVersionFixture });
+      } else if (file === 'sw.js') {
+        data = data.toString().replace(/(const CACHE_NAME = CACHE_PREFIX \+ ')[^']+(')/, '$1test-update$2');
+      }
+    }
     res.end(data);
   });
 });
 
 const results = [];
 let pageErrors = [];
-async function open(browser) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+async function open(browser, serviceWorkers = 'block') {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Kyiv', serviceWorkers });
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(FIXTURE_TIME);
   pageErrors = [];
   page.on('pageerror', e => pageErrors.push(String(e).slice(0, 200)));
   await page.goto(BASE);
@@ -63,8 +81,14 @@ async function check(name, fn) {
 function expect(cond, message) { if (!cond) throw new Error(message); }
 
 (async () => {
-  await new Promise(r => server.listen(PORT, '127.0.0.1', r));
-  const browser = await chromium.launch();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  BASE = `http://localhost:${server.address().port}${SCOPE}`;
+  const browser = await chromium.launch({
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {})
+  });
 
   await check('smoke: пять вкладок рендерятся без ошибок страницы', async () => {
     const { ctx, page } = await open(browser);
@@ -427,6 +451,247 @@ function expect(cond, message) { if (!cond) throw new Error(message); }
     return JSON.stringify(out);
   });
 
+  await check('PWA: офлайн-перезапуск под путём GitHub Pages, JSON не превращается в HTML', async () => {
+    const { ctx, page } = await open(browser, 'allow');
+    try {
+      await seed(page);
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+      const online = await page.evaluate(async () => {
+        const url = new URL('version.json?ts=123456', location.href);
+        const response = await fetch(url, { cache: 'no-store' });
+        return { version: (await response.json()).version, cached: !!(await caches.match(url.href)) };
+      });
+      expect(!!online.version && !online.cached, 'проверка версии ошибочно кэшируется');
+      offlineFixture = true;
+      await ctx.setOffline(true);
+      await page.goto(BASE + '?offline=1');
+      await page.waitForFunction(() => appState.onboardingCompleted && appState.currentPeriod.meters.gas.curr === 110);
+      const result = await page.evaluate(async () => {
+        let jsonUnavailable = false;
+        try {
+          await fetch('version.json?ts=123456', { cache: 'no-store' });
+        } catch (_) {
+          jsonUnavailable = true;
+        }
+        return { jsonUnavailable, activeVersion: APP_VERSION };
+      });
+      expect(result.jsonUnavailable, 'запрос JSON получил подмену вместо ошибки сети');
+      expect(result.activeVersion === online.version, 'неверная версия офлайн-оболочки');
+      let unknownNavigationFailed = false;
+      try { await page.goto(BASE + 'not-the-app.html'); } catch (_) { unknownNavigationFailed = true; }
+      expect(unknownNavigationFailed, 'посторонняя навигация получила оболочку приложения');
+      return 'запись осталась, проверка версии не кэшируется, JSON не получает HTML';
+    } finally {
+      offlineFixture = false;
+      await ctx.close();
+    }
+  });
+
+  await check('PWA: обновление в том же профиле сохраняет показание и доступ без сети', async () => {
+    const { ctx, page } = await open(browser, 'allow');
+    try {
+      await seed(page);
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+      const previous = await page.evaluate(() => APP_VERSION);
+      newerVersionFixture = previous + '-test-update';
+      await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+      await page.waitForFunction(async () => (await caches.keys()).includes('moya-kommunalka-test-update'));
+      await page.waitForFunction(async () => {
+        const keys = await caches.keys();
+        return keys.includes('moya-kommunalka-test-update') &&
+          keys.filter(name => name.startsWith('moya-kommunalka-')).length === 1;
+      });
+      await page.reload();
+      await page.waitForFunction(version =>
+        APP_VERSION === version && appState.onboardingCompleted && appState.currentPeriod.meters.gas.curr === 110,
+        newerVersionFixture);
+      offlineFixture = true;
+      await ctx.setOffline(true);
+      await page.reload();
+      await page.waitForFunction(version =>
+        APP_VERSION === version && appState.onboardingCompleted && appState.currentPeriod.meters.gas.curr === 110,
+        newerVersionFixture);
+      return 'новая оболочка запустилась онлайн и офлайн, показание осталось';
+    } finally {
+      newerVersionFixture = null;
+      offlineFixture = false;
+      await ctx.close();
+    }
+  });
+
+  await check('регрессия: старая копия без архивного фото и подтверждение импорта', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const prop = await page.evaluate(() => JSON.parse(JSON.stringify(appState)));
+      prop.currentPeriod.meters.gas.curr = 130;
+      const payload = {rootState:{id:'app_root',schemaVersion:3,activePropertyId:prop.id,properties:{[prop.id]:prop}},history:[{id:'hist_legacy',propertyId:prop.id,monthKey:'2024-04',label:'Апрель 2024',meters:{gas:{curr:87,photoId:'photo_expired'}}}],photos:[]};
+      await page.locator('#restore-input').setInputFiles({name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
+      await page.waitForFunction(() => !document.querySelector('#confirm-backdrop').classList.contains('hidden'));
+      expect((await page.locator('#confirm-message').textContent()).includes('Отсутствующих архивных фото: 1'), 'нет предупреждения');
+      expect(await page.evaluate(() => appState.currentPeriod.meters.gas.curr === 110), 'импорт без подтверждения');
+      await page.locator('#confirm-ok-btn').click();
+      await page.waitForFunction(() => appState.currentPeriod.meters.gas.curr === 130);
+      const restored = await page.evaluate(async () => (await dbGet('history','hist_legacy')).meters.gas);
+      expect(restored.curr===87 && restored.photoId===null && restored.archivedPhotoMissing, JSON.stringify(restored));
+      payload.rootState.properties[prop.id].currentPeriod.meters.gas.photoId='photo_missing_active';
+      await page.locator('#restore-input').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('отсутствует связанная фотография'));
+      expect(await page.evaluate(() => appState.currentPeriod.meters.gas.curr===130), 'невалидная копия изменила базу');
+      return 'история сохранена; неполная активная копия отклонена';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: замена при большем числе, точность и отрицательный тариф', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const result = await page.evaluate(async () => {
+        openMeterInputModal('gas');
+        document.querySelector('#mi-override').checked=true;
+        toggleReplacementPanel('gas');
+        document.querySelector('#mi-old-final').value='110';
+        document.querySelector('#mi-new-start').value='2';
+        document.querySelector('#mi-curr').value='120,125';
+        document.querySelector('#mi-unlock-tariff').checked=true;
+        toggleTariffLock();
+        document.querySelector('#mi-tariff').value='-2';
+        await saveMeterInput('gas');
+        const rejected = appState.currentPeriod.meters.gas.curr===110 && document.querySelector('#mi-tariff').getAttribute('aria-invalid')==='true';
+        document.querySelector('#mi-tariff').value='7,96';
+        await saveMeterInput('gas');
+        return { rejected, usage:calcMeterUsage(appState.currentPeriod.meters.gas), text:buildMeterReadingsData(['gas']).text, fraction:calcMeterUsage({prev:1,curr:1.004}) };
+      });
+      expect(result.rejected && result.usage===128.125 && result.fraction===.004 && result.text.includes('120,125'), JSON.stringify(result));
+      return '128,125 единиц; дробь в сообщении не меняется';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: отправленный текст, реальные вложения, отмена и отметка вручную', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const result = await page.evaluate(async (png) => {
+        const m = appState.currentPeriod.meters.gas;
+        const photoId = await savePhoto(png,'старое фото');
+        m.photoId=photoId;
+        await saveState();
+        openMeterInputModal('gas');
+        document.querySelector('#mi-curr').value='120';
+        await saveMeterInput('gas');
+        const staleRemoved = m.photoId===null && !!await dbGet('photos',photoId);
+        m.photoId=await savePhoto(png,'свежее фото');
+        await saveState();
+        openShareMeterReadingsModal();
+        while(!readingsShareDraft.ready) await new Promise(r=>setTimeout(r,10));
+        document.querySelector('#meter-readings-preview').value='Тест: показание 120';
+        const before=JSON.stringify(appState.activityLog);
+        const captured=[];
+        Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false});
+        Object.defineProperty(navigator,'share',{configurable:true,value:async () => { throw new DOMException('Cancelled','AbortError'); }});
+        await shareMeterReadingsWithPhotos();
+        const cancelled = before===JSON.stringify(appState.activityLog) && !appState.currentPeriod.readingsSentAt;
+        Object.defineProperty(navigator,'share',{configurable:true,value:async data=>captured.push(data)});
+        await shareMeterReadingsWithPhotos();
+        Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
+        await shareMeterReadingsWithPhotos();
+        await saveReadingPreferences();
+        await markMeterReadingsSent();
+        const root=await dbGet('state','app_root');
+        const prop=root.properties[root.activePropertyId];
+        return {staleRemoved,cancelled,noFiles:!captured[0].files,hasFile:captured[1].files?.length===1,edited:captured.every(x=>x.text==='Тест: показание 120'),prefs:prop.settings.preferredReadingKeys?.includes('gas'),marked:!!prop.currentPeriod.readingsSentAt};
+      },PNG);
+      expect(Object.values(result).every(Boolean), JSON.stringify(result));
+      return 'отмена не отмечена, текст сохранён, файл только при поддержке, ручная отметка сохранена';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: при отказе записи старый чек и его фото остаются', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const result=await page.evaluate(async png=>{
+        const id=await savePhoto(png,'чек');
+        appState.currentPeriod.extraItems=[{title:'Тест',amount:101,date:'2026-11-25',note:'',photoId:id}];
+        await saveState();
+        openEditExtraItemModal(0);
+        editPhotoRemoved=true;
+        const write=commitRootState;
+        commitRootState=()=>Promise.reject(new Error('нет места'));
+        try { await saveEditedExtraItem(0); } catch (_) {} finally { commitRootState=write; }
+        const root=await dbGet('state','app_root');
+        return (await dbGet('photos',id))?.id===id && root.properties[root.activePropertyId].currentPeriod.extraItems[0].photoId===id && appState.currentPeriod.extraItems[0].photoId===id;
+      },PNG);
+      expect(result,'фото или связь потерялись');
+      return 'фото и запись на месте, откат в памяти';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: устаревшая вкладка не перезаписывает показание', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const stale=await ctx.newPage();
+      await stale.goto(BASE);
+      await stale.waitForFunction(() => appState.onboardingCompleted);
+      await page.evaluate(async () => {appState.currentPeriod.meters.coldWater.curr=42; await saveState();});
+      const rejected=await stale.evaluate(async()=>{
+        try {appState.settings.rentAmount=9876; await saveState(); return false;}
+        catch(error) {return error.message.includes('другой вкладке');}
+      });
+      await page.reload();
+      await page.waitForFunction(()=>appState.currentPeriod.meters.coldWater.curr===42);
+      expect(rejected,'устаревшая вкладка смогла записать базу');
+      return 'показание 42 сохранилось после перезапуска';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: неполный архив, изоляция валют, расчётный день отличается от напоминания', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const result=await page.evaluate(async ()=>{
+        const propertyId=rootState.activePropertyId;
+        for (const [id,key,label,currency,summary] of [
+          ['good','2026-09','Сентябрь 2026','₴',{utilitiesTotal:120}],
+          ['foreign','2026-10','Октябрь 2026','€',{utilitiesTotal:99999}],
+          ['bad','2026-08','Август 2026','₴',undefined]
+        ]) await dbPut('history',{id,monthKey:key,label,currency,summary,propertyId});
+        switchTab('stats');
+        await new Promise(r=>setTimeout(r,140));
+        const stats=document.getElementById('main-content').innerText;
+        appState.settings.billingStartDay=1;
+        appState.settings.reminderDay=27;
+        return {stats:stats.includes('Неполных записей пропущено: 1') && !stats.includes('Октябрь 2026') && stats.includes('120,00')};
+      });
+      const [dl]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>exportReminderIcs())]);
+      const ics=fs.readFileSync(await dl.path(),'utf8');
+      expect(result.stats && ics.includes('BYMONTHDAY=27') && /DTSTAMP:[0-9]{8}T[0-9]{6}Z/.test(ics),JSON.stringify(result));
+      return 'график устойчив, валюты не смешиваются, календарь на 27-е';
+    } finally { await ctx.close(); }
+  });
+
+  await check('регрессия: PDF с двумя страницами, реквизиты по явному выбору', async () => {
+    const { ctx, page } = await open(browser);
+    try {
+      await seed(page);
+      const r=await page.evaluate(async png=>{
+        appState.settings.landladyCard='TEST_IBAN';
+        appState.currentPeriod.meters.gas.photoId=await savePhoto(png,'Тест');
+        openSendReportModal();
+        const noCard=!buildReportData(new Set(['gas'])).text.includes('TEST_IBAN');
+        document.querySelector('#rep-include-card').checked=true;
+        const explicit=buildReportData(new Set(['gas'])).text.includes('TEST_IBAN');
+        document.querySelectorAll('.rep-sec-chk').forEach(el=>{el.checked=el.value==='gas'});
+        return {noCard,explicit};
+      },PNG);
+      const [dl]=await Promise.all([page.waitForEvent('download'),page.locator('button[onclick="generateAndSharePDF()"]').click()]);
+      const pdf=fs.readFileSync(await dl.path()).toString('latin1');
+      expect(r.noCard && r.explicit && pdf.startsWith('%PDF-') && /\/Count 2\b/.test(pdf),JSON.stringify(r));
+      return 'PDF из отчёта и фото; IBAN по умолчанию выключен';
+    } finally { await ctx.close(); }
+  });
+
   await browser.close();
   server.close();
 
@@ -438,7 +703,9 @@ function expect(cond, message) { if (!cond) throw new Error(message); }
     pageErrorsTotal: results.reduce((sum, r) => sum + (r.errors ? r.errors.length : 0), 0),
     results
   };
-  fs.writeFileSync(path.join(ROOT, 'tests', 'last-run.json'), JSON.stringify(summary, null, 2));
+  if (process.env.KOM_TEST_REPORT) {
+    fs.writeFileSync(path.resolve(process.env.KOM_TEST_REPORT), JSON.stringify(summary, null, 2));
+  }
   console.log(`\nИтого: ${summary.passed}/${summary.total} прошло, ошибок страницы: ${summary.pageErrorsTotal}`);
   process.exit(failed.length ? 1 : 0);
 })().catch(e => { console.error('FATAL', e); process.exit(2); });
